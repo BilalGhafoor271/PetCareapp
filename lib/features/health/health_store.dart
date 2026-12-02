@@ -1,0 +1,864 @@
+import 'dart:math' as math;
+
+import '../../core/icons.dart';
+import '../../data/app_services.dart';
+import '../../data/content.dart';
+import '../../data/pets_store.dart';
+import '../../data/repo.dart';
+
+// ============================================================================ content helpers
+
+/// Typed access to the health lists in content.json.
+class HealthContent {
+  HealthContent._();
+  static Map<String, dynamic> get _raw => AppContent.instance.raw;
+  static List<String> _strs(String k) => ((_raw[k] as List?) ?? const []).map((e) => '$e').toList();
+  static List<(String, String)> _pairs(String k) => ((_raw[k] as List?) ?? const []).map((e) => ('${(e as List)[0]}', '${e[1]}')).toList();
+
+  /// Index 0..3: None, Low, Normal, Hungry.
+  static List<String> get appetite => _strs('APPETITE');
+
+  /// Index 0..3: Very low, Quiet, Normal, Playful.
+  static List<String> get energy => _strs('ENERGY');
+  static List<(String, String)> get water => _pairs('WATER');
+  static List<(String, String)> get stool => _pairs('STOOL_P');
+  static List<(String, String)> get moods => _pairs('MOODS');
+  static List<String> get symptoms => _strs('SYMS');
+  static List<(String, String)> get bcs => _pairs('BCS');
+
+  /// [title, everyDays]
+  static List<(String, int)> get reminderPresets =>
+      ((_raw['REMINDER_PRESETS'] as List?) ?? const []).map((e) => ('${(e as List)[0]}', (e[1] as num).toInt())).toList();
+
+  static List<String> vaccinesFor(String species) {
+    final m = (_raw['VAXS'] as Map?) ?? const {};
+    final l = m[species] as List?;
+    return l == null ? const ['Annual health check'] : l.map((e) => '$e').toList();
+  }
+
+  /// Default daily care for a species: [kind, title, time].
+  static List<(String, String, String)> careDefaults(String species) {
+    final m = (_raw['CARE_DEF'] as Map?) ?? const {};
+    final l = (m[species] ?? m['other'] ?? const []) as List;
+    return l.map((e) => ('${(e as List)[0]}', '${e[1]}', '${e[2]}')).toList();
+  }
+
+  static String moodLabel(String key) => moods.where((m) => m.$1 == key).map((m) => m.$2).firstOrNull ?? key;
+  static String waterLabel(String key) => water.where((m) => m.$1 == key).map((m) => m.$2).firstOrNull ?? key;
+  static String stoolLabel(String key) => stool.where((m) => m.$1 == key).map((m) => m.$2).firstOrNull ?? key;
+}
+
+/// Plain-language explanation for a reminder (REM_INFO in content.json).
+class RemInfo {
+  RemInfo({required this.what, required this.why, this.steps = const [], this.bring = const [], this.cost, this.act});
+  final String what, why;
+  final List<String> steps, bring;
+  final List<num>? cost; // [low, high] in USD before the region factor
+  final String? act; // 'book' | 'ask' | 'sitters' | null
+
+  static RemInfo forTitle(String title) {
+    final list = (AppContent.instance.raw['REM_INFO'] as List?) ?? const [];
+    for (final e in list) {
+      final pat = (e as List)[0] as Map;
+      if (RegExp('${pat['pattern']}', caseSensitive: false).hasMatch(title)) {
+        final m = e[1] as Map;
+        return RemInfo(
+          what: '${m['what']}',
+          why: '${m['why']}',
+          steps: ((m['steps'] as List?) ?? const []).map((x) => '$x').toList(),
+          bring: ((m['bring'] as List?) ?? const []).map((x) => '$x').toList(),
+          cost: (m['cost'] as List?)?.cast<num>(),
+          act: m['act'] as String?,
+        );
+      }
+    }
+    return RemInfo(what: 'A care task you set for your pet.', why: 'Regular care stops small problems from becoming big ones.', act: 'ask');
+  }
+}
+
+// ============================================================================ models
+
+/// One item on the daily care checklist. [done] is for today (filled in by [HealthStore.careTasks]).
+class CareTask {
+  CareTask({required this.id, required this.petId, required this.label, this.kind = 'other', this.time, this.done = false});
+  final String id;
+  final String petId;
+  String label;
+  String kind; // walk | food | water | play | litter | groom | teeth | med | other
+  String? time; // 'HH:mm'
+  bool done;
+
+  String get icon => careIcon(kind);
+
+  CareTask copy({bool? done}) => CareTask(id: id, petId: petId, label: label, kind: kind, time: time, done: done ?? this.done);
+
+  Map<String, dynamic> toJson() => {'id': id, 'petId': petId, 'label': label, 'kind': kind, 'time': time};
+  factory CareTask.fromJson(Map<String, dynamic> j) => CareTask(id: j['id'], petId: j['petId'], label: j['label'] ?? '', kind: j['kind'] ?? 'other', time: j['time']);
+}
+
+const kCareKinds = ['walk', 'food', 'water', 'play', 'litter', 'groom', 'teeth', 'med', 'other'];
+
+String careIcon(String kind) => switch (kind) {
+      'walk' => PPIcons.walk,
+      'food' => PPIcons.food,
+      'water' => PPIcons.water,
+      'play' => PPIcons.paw,
+      'litter' => PPIcons.house,
+      'groom' => PPIcons.heart,
+      'teeth' => PPIcons.star,
+      'med' => PPIcons.pill,
+      _ => PPIcons.check,
+    };
+
+/// A care reminder (check-up, booster, flea treatment...). Repeats every [every] days (0 = once).
+class Reminder {
+  Reminder({required this.id, required this.petId, required this.title, required this.due, this.every = 0, String? kind, this.archived = false, List<DateTime>? history, this.notes = ''})
+      : kind = kind ?? reminderKind(title),
+        history = history ?? [];
+  final String id;
+  final String petId;
+  String title;
+  DateTime due;
+  int every;
+  String kind; // checkup | vaccine | flea | heartworm | worm | dental | nail | med | other
+  bool archived;
+  final List<DateTime> history; // newest first
+  String notes;
+
+  String get icon => switch (kind) {
+        'checkup' => PPIcons.plan,
+        'vaccine' => PPIcons.shot,
+        'flea' => PPIcons.shield,
+        'heartworm' => PPIcons.heart,
+        'worm' || 'med' => PPIcons.pill,
+        'dental' => PPIcons.star,
+        'nail' => PPIcons.paw,
+        _ => PPIcons.bell,
+      };
+
+  int get daysLeft => _daysBetween(DateTime.now(), due);
+  bool get overdue => !archived && daysLeft < 0;
+
+  Map<String, dynamic> toJson() => {
+        'id': id, 'petId': petId, 'title': title, 'due': isoDate(due), 'every': every, 'kind': kind, 'archived': archived,
+        'history': history.map((d) => d.toIso8601String()).toList(), 'notes': notes,
+      };
+  factory Reminder.fromJson(Map<String, dynamic> j) => Reminder(
+        id: j['id'],
+        petId: j['petId'],
+        title: j['title'] ?? '',
+        due: parseIso(j['due'] ?? ''),
+        every: (j['every'] as num?)?.toInt() ?? 0,
+        kind: j['kind'],
+        archived: j['archived'] ?? false,
+        history: ((j['history'] as List?) ?? const []).map((e) => parseIso('$e')).toList(),
+        notes: j['notes'] ?? '',
+      );
+}
+
+String reminderKind(String title) {
+  final t = title.toLowerCase();
+  if (RegExp(r'vaccin|booster|rabies|dhpp|fvrcp|bordetella|lepto|rhdv|myxo|felv|lyme|distemper').hasMatch(t)) return 'vaccine';
+  if (RegExp(r'check-?up|wellness|annual|exam').hasMatch(t)) return 'checkup';
+  if (RegExp(r'flea|tick').hasMatch(t)) return 'flea';
+  if (t.contains('heartworm')) return 'heartworm';
+  if (t.contains('worm')) return 'worm';
+  if (RegExp(r'dental|teeth|tooth').hasMatch(t)) return 'dental';
+  if (t.contains('nail')) return 'nail';
+  if (RegExp(r'refill|reorder|medicine|tablet').hasMatch(t)) return 'med';
+  return 'other';
+}
+
+String everyLabel(int n) => switch (n) {
+      0 => 'One time only',
+      1 => 'Every day',
+      7 => 'Every week',
+      14 => 'Every 2 weeks',
+      30 => 'Every month',
+      90 => 'Every 3 months',
+      180 => 'Every 6 months',
+      365 => 'Every year',
+      _ => 'Every $n days',
+    };
+
+/// A medicine course. No doses are stored or suggested: only the name and when to give it.
+class Medicine {
+  Medicine({required this.id, required this.petId, required this.name, this.frequency = 'daily', List<String>? times, this.withFood = false, required this.start, this.end, this.supply, this.notes = '', List<String>? given})
+      : times = times ?? ['08:00'],
+        given = given ?? [];
+  final String id;
+  final String petId;
+  String name;
+  String frequency; // daily | weekly | monthly | asNeeded
+  List<String> times; // 'HH:mm' (daily: one per dose; weekly/monthly: the time of day)
+  bool withFood;
+  DateTime start;
+  DateTime? end;
+  int? supply; // tablets or doses left (optional)
+  String notes;
+  final List<String> given; // 'yyyy-mm-dd:i'
+
+  bool get active => end == null || _daysBetween(DateTime.now(), end!) >= 0;
+
+  /// Doses due on [day].
+  int dosesOn(DateTime day) {
+    final d = _dateOnly(day);
+    if (d.isBefore(_dateOnly(start)) || (end != null && d.isAfter(_dateOnly(end!)))) return 0;
+    return switch (frequency) {
+      'daily' => times.length,
+      'weekly' => d.weekday == start.weekday ? 1 : 0,
+      'monthly' => d.day == math.min(start.day, _daysInMonth(d.year, d.month)) ? 1 : 0,
+      _ => 0,
+    };
+  }
+
+  int givenOn(DateTime day) {
+    final k = isoDate(day);
+    return given.where((g) => g.startsWith('$k:')).length;
+  }
+
+  /// Next due dose (date + time), or null when the course is over / as needed.
+  DateTime? nextDue() {
+    if (frequency == 'asNeeded' || !active) return null;
+    final now = DateTime.now();
+    for (var i = 0; i < 40; i++) {
+      final day = _dateOnly(now).add(Duration(days: i));
+      final n = dosesOn(day);
+      if (n == 0) continue;
+      final g = givenOn(day);
+      if (g >= n) continue;
+      final t = times[math.min(g, times.length - 1)].split(':');
+      return DateTime(day.year, day.month, day.day, int.tryParse(t[0]) ?? 8, int.tryParse(t.length > 1 ? t[1] : '0') ?? 0);
+    }
+    return null;
+  }
+
+  String get scheduleLabel {
+    final base = switch (frequency) {
+      'daily' => times.length == 1 ? 'Once a day' : times.length == 2 ? 'Twice a day' : '${times.length} times a day',
+      'weekly' => 'Every week',
+      'monthly' => 'Every month',
+      _ => 'When needed',
+    };
+    return withFood ? '$base with food' : base;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id, 'petId': petId, 'name': name, 'frequency': frequency, 'times': times, 'withFood': withFood,
+        'start': isoDate(start), 'end': end == null ? null : isoDate(end!), 'supply': supply, 'notes': notes, 'given': given,
+      };
+  factory Medicine.fromJson(Map<String, dynamic> j) => Medicine(
+        id: j['id'],
+        petId: j['petId'],
+        name: j['name'] ?? '',
+        frequency: j['frequency'] ?? 'daily',
+        times: ((j['times'] as List?) ?? const ['08:00']).map((e) => '$e').toList(),
+        withFood: j['withFood'] ?? false,
+        start: parseIso(j['start'] ?? ''),
+        end: j['end'] == null ? null : parseIso(j['end']),
+        supply: (j['supply'] as num?)?.toInt(),
+        notes: j['notes'] ?? '',
+        given: ((j['given'] as List?) ?? const []).map((e) => '$e').toList(),
+      );
+}
+
+int _daysInMonth(int y, int m) => DateTime(y, m + 1, 0).day;
+
+class Vaccine {
+  Vaccine({required this.id, required this.petId, required this.name, required this.given, required this.due});
+  final String id;
+  final String petId;
+  String name;
+  DateTime given;
+  DateTime due;
+
+  int get daysLeft => _daysBetween(DateTime.now(), due);
+
+  /// 'overdue' | 'soon' (within 30 days) | 'ok'
+  String get status => daysLeft < 0 ? 'overdue' : daysLeft <= 30 ? 'soon' : 'ok';
+
+  Map<String, dynamic> toJson() => {'id': id, 'petId': petId, 'name': name, 'given': isoDate(given), 'due': isoDate(due)};
+  factory Vaccine.fromJson(Map<String, dynamic> j) => Vaccine(id: j['id'], petId: j['petId'], name: j['name'] ?? '', given: parseIso(j['given'] ?? ''), due: parseIso(j['due'] ?? ''));
+}
+
+/// A health record: a photo of a paper record (stored as a local file path) or a typed note.
+class HealthDoc {
+  HealthDoc({required this.id, required this.petId, required this.title, required this.date, this.kind = 'note', this.path, this.note = '', this.pages = 1});
+  final String id;
+  final String petId;
+  String title;
+  DateTime date;
+  String kind; // photo | note | file (demo PDFs)
+  String? path;
+  String note;
+  int pages;
+
+  Map<String, dynamic> toJson() => {'id': id, 'petId': petId, 'title': title, 'date': isoDate(date), 'kind': kind, 'path': path, 'note': note, 'pages': pages};
+  factory HealthDoc.fromJson(Map<String, dynamic> j) => HealthDoc(
+        id: j['id'],
+        petId: j['petId'],
+        title: j['title'] ?? '',
+        date: parseIso(j['date'] ?? ''),
+        kind: j['kind'] ?? 'note',
+        path: j['path'],
+        note: j['note'] ?? '',
+        pages: (j['pages'] as num?)?.toInt() ?? 1,
+      );
+}
+
+/// One daily check-in. [appetite] indexes APPETITE (0 None .. 3 Hungry), [energy] indexes ENERGY (0 Very low .. 3 Playful).
+class DailyLog {
+  DailyLog({required this.id, required this.petId, required this.date, this.appetite, this.energy, this.mood, this.water, this.stool, this.vomit = 0, List<String>? symptoms, this.note, this.bcs, this.by}) : symptoms = symptoms ?? [];
+  final String id;
+  final String petId;
+  DateTime date; // the day (time ignored)
+  int? appetite;
+  int? energy;
+  String? mood; // MOODS key
+  String? water; // WATER key
+  String? stool; // STOOL_P key
+  int vomit;
+  final List<String> symptoms;
+  String? note;
+  int? bcs; // 1..5
+  String? by;
+
+  String? get appetiteLabel => appetite == null ? null : HealthContent.appetite.elementAtOrNull(appetite!);
+  String? get energyLabel => energy == null ? null : HealthContent.energy.elementAtOrNull(energy!);
+  String? get moodLabel => mood == null ? null : HealthContent.moodLabel(mood!);
+
+  /// A detached copy to edit before saving with [HealthStore.saveLog].
+  DailyLog copy() => DailyLog.fromJson(toJson());
+
+  /// Things worth watching in this log (same rules as the old app's logFlags).
+  List<String> get flags {
+    final f = <String>[];
+    if (appetite != null && appetite! <= 1) f.add(appetite == 0 ? 'Not eating' : 'Ate little');
+    if (energy != null && energy! <= 1) f.add('Low energy');
+    if (stool == 'diarrhea') {
+      f.add('Diarrhea');
+    } else if (stool == 'soft') {
+      f.add('Soft stool');
+    } else if (stool == 'hard') {
+      f.add('Hard stool');
+    }
+    if (vomit > 0) f.add('Vomited $vomit×');
+    if (water == 'low') f.add('Drinking less');
+    if (water == 'high') f.add('Drinking more');
+    if (mood == 'anxious' || mood == 'restless') f.add('Seems $mood');
+    f.addAll(symptoms);
+    return f;
+  }
+
+  /// 0 good .. higher = more issues.
+  double get issues =>
+      (appetite != null && appetite! <= 1 ? 1 : 0) +
+      (energy != null && energy! <= 1 ? 1 : 0) +
+      (stool == 'diarrhea' ? 1 : stool == 'soft' ? .5 : 0) +
+      math.min(2, vomit) +
+      (water != null && water != 'normal' ? .5 : 0) +
+      symptoms.length * .3;
+
+  Map<String, dynamic> toJson() => {
+        'id': id, 'petId': petId, 'date': isoDate(date), 'appetite': appetite, 'energy': energy, 'mood': mood, 'water': water,
+        'stool': stool, 'vomit': vomit, 'symptoms': symptoms, 'note': note, 'bcs': bcs, 'by': by,
+      };
+  factory DailyLog.fromJson(Map<String, dynamic> j) => DailyLog(
+        id: j['id'],
+        petId: j['petId'],
+        date: parseIso(j['date'] ?? ''),
+        appetite: (j['appetite'] as num?)?.toInt(),
+        energy: (j['energy'] as num?)?.toInt(),
+        mood: j['mood'],
+        water: j['water'],
+        stool: j['stool'],
+        vomit: (j['vomit'] as num?)?.toInt() ?? 0,
+        symptoms: ((j['symptoms'] as List?) ?? const []).map((e) => '$e').toList(),
+        note: j['note'],
+        bcs: (j['bcs'] as num?)?.toInt(),
+        by: j['by'],
+      );
+}
+
+class WeightEntry {
+  WeightEntry({required this.id, required this.petId, required this.date, required this.kg});
+  final String id;
+  final String petId;
+  DateTime date;
+  double kg;
+  Map<String, dynamic> toJson() => {'id': id, 'petId': petId, 'date': date.toIso8601String(), 'kg': kg};
+  factory WeightEntry.fromJson(Map<String, dynamic> j) => WeightEntry(id: j['id'], petId: j['petId'], date: parseIso(j['date'] ?? ''), kg: (j['kg'] as num).toDouble());
+}
+
+DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+int _daysBetween(DateTime a, DateTime b) => _dateOnly(b).difference(_dateOnly(a)).inDays;
+bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+// ============================================================================ store
+
+/// Health data for every pet: daily care, check-ins, weight, medicines, vaccines, documents and reminders.
+class HealthStore extends Repo {
+  @override
+  String get storeKey => 'health';
+
+  final Map<String, List<CareTask>> _care = {}; // petId -> checklist
+  final Map<String, Map<String, List<String>>> _careDone = {}; // petId -> iso date -> task ids
+  final List<DailyLog> _logs = [];
+  final List<WeightEntry> _weights = [];
+  final Map<String, List<double>> _targets = {}; // petId -> [minKg, maxKg]
+  final List<Medicine> medicines = [];
+  final List<Vaccine> vaccines = [];
+  final List<HealthDoc> documents = [];
+  final List<Reminder> reminders = [];
+
+  // ---------------------------------------------------------------- daily care (cross-feature API)
+
+  PetsStore? _pets;
+
+  /// Lets the store look up a pet's species for its default checklist (also done by the Health screens and seedDemo).
+  void bindPets(PetsStore pets) => _pets = pets;
+
+  List<CareTask> _defs(String petId, {String? species}) {
+    final have = _care[petId];
+    if (have != null) return have;
+    final sp = species ?? _pets?.byId(petId)?.species;
+    final defs = HealthContent.careDefaults(sp ?? 'dog');
+    final list = [for (var i = 0; i < defs.length; i++) CareTask(id: 'ct_${petId}_$i', petId: petId, kind: defs[i].$1, label: defs[i].$2, time: defs[i].$3)];
+    if (sp != null) _care[petId] = list; // only remember once the species is known
+    return list;
+  }
+
+  /// Make sure a pet's checklist exists (uses its species defaults).
+  void ensureCare(Pet pet) => _defs(pet.id, species: pet.species);
+
+  /// Binds the pets store and makes sure every pet has a checklist.
+  void syncPets(PetsStore pets) {
+    _pets = pets;
+    for (final p in pets.pets) {
+      ensureCare(p);
+    }
+  }
+
+  /// Today's checklist, sorted by time, with [CareTask.done] filled in.
+  List<CareTask> careTasks(String petId) {
+    final done = _careDone[petId]?[todayIso()] ?? const [];
+    final list = _defs(petId).map((t) => t.copy(done: done.contains(t.id))).toList();
+    list.sort((a, b) => (a.time ?? '99').compareTo(b.time ?? '99'));
+    return list;
+  }
+
+  void toggleCare(String petId, String taskId) {
+    final day = _careDone.putIfAbsent(petId, () => {}).putIfAbsent(todayIso(), () => []);
+    day.contains(taskId) ? day.remove(taskId) : day.add(taskId);
+    save();
+  }
+
+  /// Fraction (0..1) of the checklist done on [day].
+  double careRatio(String petId, DateTime day) {
+    final defs = _defs(petId);
+    if (defs.isEmpty) return 0;
+    final done = _careDone[petId]?[isoDate(day)] ?? const [];
+    return defs.where((t) => done.contains(t.id)).length / defs.length;
+  }
+
+  /// Days in a row with all care done (today counts once it is complete).
+  int streak(String petId) {
+    if (_defs(petId).isEmpty) return 0;
+    var day = _dateOnly(DateTime.now());
+    if (careRatio(petId, day) < 1) day = day.subtract(const Duration(days: 1));
+    var n = 0;
+    while (careRatio(petId, day) >= 1 && n < 365) {
+      n++;
+      day = day.subtract(const Duration(days: 1));
+    }
+    return n;
+  }
+
+  void saveCareTask(CareTask t) {
+    final list = _care[t.petId] ??= _defs(t.petId);
+    final i = list.indexWhere((x) => x.id == t.id);
+    i < 0 ? list.add(t) : list[i] = t;
+    save();
+  }
+
+  void deleteCareTask(String petId, String taskId) {
+    (_care[petId] ??= _defs(petId)).removeWhere((t) => t.id == taskId);
+    save();
+  }
+
+  void resetCare(Pet pet) {
+    _care.remove(pet.id);
+    ensureCare(pet);
+    save();
+  }
+
+  // ---------------------------------------------------------------- reminders
+
+  List<Reminder> remindersFor(String petId, {bool archived = false}) =>
+      reminders.where((r) => r.petId == petId && r.archived == archived).toList()..sort((a, b) => archived ? b.due.compareTo(a.due) : a.due.compareTo(b.due));
+
+  List<Reminder> upcoming(String petId, {int limit = 3}) => remindersFor(petId).take(limit).toList();
+
+  Reminder? reminderById(String? id) => reminders.where((r) => r.id == id).firstOrNull;
+
+  void saveReminder(Reminder r) {
+    if (!reminders.contains(r)) reminders.add(r);
+    r.kind = reminderKind(r.title);
+    save();
+  }
+
+  void deleteReminder(String id) {
+    reminders.removeWhere((r) => r.id == id);
+    save();
+  }
+
+  /// Mark done: records history; a repeating reminder moves to its next date, a one-off is archived.
+  void markReminderDone(Reminder r, {String? by}) {
+    r.history.insert(0, DateTime.now());
+    if (r.history.length > 20) r.history.removeLast();
+    if (r.every > 0) {
+      r.due = _dateOnly(DateTime.now()).add(Duration(days: r.every));
+    } else {
+      r.archived = true;
+    }
+    save();
+  }
+
+  void snoozeReminder(Reminder r, int days) {
+    final today = _dateOnly(DateTime.now());
+    final base = r.due.isAfter(today) ? r.due : today;
+    r.due = base.add(Duration(days: days));
+    save();
+  }
+
+  // ---------------------------------------------------------------- check-ins
+
+  List<DailyLog> logs(String petId) => _logs.where((l) => l.petId == petId).toList()..sort((a, b) => b.date.compareTo(a.date));
+
+  DailyLog? logOn(String petId, DateTime day) => _logs.where((l) => l.petId == petId && _sameDay(l.date, day)).firstOrNull;
+
+  DailyLog? todayLog(String petId) => logOn(petId, DateTime.now());
+
+  /// Insert or replace the log for its pet and day.
+  void saveLog(DailyLog log) {
+    _logs.removeWhere((l) => l.id == log.id || (l.petId == log.petId && _sameDay(l.date, log.date)));
+    _logs.add(log);
+    save();
+  }
+
+  void deleteLog(String id) {
+    _logs.removeWhere((l) => l.id == id);
+    save();
+  }
+
+  // ---------------------------------------------------------------- weight
+
+  List<WeightEntry> weights(String petId) => _weights.where((w) => w.petId == petId).toList()..sort((a, b) => a.date.compareTo(b.date));
+
+  double? latestWeight(String petId) => weights(petId).lastOrNull?.kg;
+
+  /// Adds a weight (kg). Also updates the pet profile when it is the newest entry.
+  void addWeight(String petId, double kg, {DateTime? date, PetsStore? pets}) {
+    final d = date ?? DateTime.now();
+    _weights.removeWhere((w) => w.petId == petId && _sameDay(w.date, d));
+    _weights.add(WeightEntry(id: newId('w'), petId: petId, date: d, kg: double.parse(kg.toStringAsFixed(2))));
+    final pet = pets?.byId(petId);
+    if (pet != null && weights(petId).last.date == d) {
+      pet.weightKg = double.parse(kg.toStringAsFixed(1));
+      pets!.update(pet);
+    }
+    save();
+  }
+
+  void deleteWeight(String id) {
+    _weights.removeWhere((w) => w.id == id);
+    save();
+  }
+
+  /// [minKg, maxKg] target range, or null.
+  (double, double)? target(String petId) {
+    final t = _targets[petId];
+    return t == null || t.length < 2 ? null : (t[0], t[1]);
+  }
+
+  void setTarget(String petId, double? minKg, double? maxKg) {
+    if (minKg == null || maxKg == null) {
+      _targets.remove(petId);
+    } else {
+      _targets[petId] = [math.min(minKg, maxKg), math.max(minKg, maxKg)];
+    }
+    save();
+  }
+
+  /// Percent change over the last [days] days (null with fewer than two entries).
+  double? weightChangePct(String petId, {int days = 30}) {
+    final since = DateTime.now().subtract(Duration(days: days));
+    final w = weights(petId).where((e) => e.date.isAfter(since)).toList();
+    if (w.length < 2) return null;
+    return (w.last.kg - w.first.kg) / w.first.kg * 100;
+  }
+
+  // ---------------------------------------------------------------- medicines, vaccines, documents
+
+  List<Medicine> medicinesFor(String petId, {bool includeEnded = false}) => medicines.where((m) => m.petId == petId && (includeEnded || m.active)).toList();
+  Medicine? medicineById(String? id) => medicines.where((m) => m.id == id).firstOrNull;
+
+  void saveMedicine(Medicine m) {
+    if (!medicines.contains(m)) medicines.add(m);
+    save();
+  }
+
+  void deleteMedicine(String id) {
+    medicines.removeWhere((m) => m.id == id);
+    save();
+  }
+
+  /// Marks the next dose of today as given (or undoes the last one when [undo]).
+  void giveDose(Medicine m, {bool undo = false}) {
+    final k = todayIso();
+    final g = m.givenOn(DateTime.now());
+    if (undo) {
+      if (g > 0) m.given.remove('$k:${g - 1}');
+      if (m.supply != null) m.supply = m.supply! + 1;
+    } else {
+      final due = math.max(1, m.dosesOn(DateTime.now()));
+      if (g >= due) return;
+      m.given.add('$k:$g');
+      if (m.supply != null && m.supply! > 0) m.supply = m.supply! - 1;
+    }
+    save();
+  }
+
+  List<Vaccine> vaccinesFor(String petId) => vaccines.where((v) => v.petId == petId).toList()..sort((a, b) => a.due.compareTo(b.due));
+  Vaccine? vaccineById(String? id) => vaccines.where((v) => v.id == id).firstOrNull;
+
+  void saveVaccine(Vaccine v, {bool remind = false}) {
+    if (!vaccines.contains(v)) vaccines.add(v);
+    if (remind) {
+      final existing = reminders.where((r) => r.petId == v.petId && !r.archived && r.title.toLowerCase().startsWith(v.name.toLowerCase())).firstOrNull;
+      if (existing != null) {
+        existing.due = v.due;
+      } else {
+        reminders.add(Reminder(id: newId('r'), petId: v.petId, title: '${v.name} booster', due: v.due, every: 365, kind: 'vaccine'));
+      }
+    }
+    save();
+  }
+
+  void markVaccineGiven(Vaccine v) {
+    v.given = _dateOnly(DateTime.now());
+    v.due = v.given.add(const Duration(days: 365));
+    for (final r in reminders.where((r) => r.petId == v.petId && !r.archived && r.title.toLowerCase().startsWith(v.name.toLowerCase()))) {
+      r.history.insert(0, DateTime.now());
+      r.due = v.due;
+    }
+    save();
+  }
+
+  void deleteVaccine(String id) {
+    vaccines.removeWhere((v) => v.id == id);
+    save();
+  }
+
+  List<HealthDoc> documentsFor(String petId) => documents.where((d) => d.petId == petId).toList()..sort((a, b) => b.date.compareTo(a.date));
+  HealthDoc? documentById(String? id) => documents.where((d) => d.id == id).firstOrNull;
+
+  void saveDocument(HealthDoc d) {
+    if (!documents.contains(d)) documents.add(d);
+    save();
+  }
+
+  void deleteDocument(String id) {
+    documents.removeWhere((d) => d.id == id);
+    save();
+  }
+
+  // ---------------------------------------------------------------- wellness (cross-feature API)
+
+  /// Wellness parts 0..100: Appetite, Energy, Weight, Routine. Not a medical score.
+  Map<String, int> wellnessParts(String petId) {
+    final since = _dateOnly(DateTime.now()).subtract(const Duration(days: 6));
+    final wk = logs(petId).where((l) => !l.date.isBefore(since)).toList();
+    double avg(Iterable<double> v, double fallback) => v.isEmpty ? fallback : v.reduce((a, b) => a + b) / v.length;
+    const appScore = [20.0, 60.0, 94.0, 90.0];
+    const enScore = [20.0, 64.0, 90.0, 94.0];
+    final appetite = avg(wk.where((l) => l.appetite != null).map((l) => appScore[l.appetite!.clamp(0, 3)]), 80);
+    final energy = avg(wk.where((l) => l.energy != null).map((l) => enScore[l.energy!.clamp(0, 3)]), 80);
+    final issues = avg(wk.map((l) => l.issues), 0);
+
+    var weight = 82.0;
+    final pct = weightChangePct(petId);
+    if (pct != null) weight = 96 - pct.abs() * 5;
+    final latest = latestWeight(petId), tg = target(petId);
+    if (latest != null && tg != null) weight -= latest < tg.$1 ? (tg.$1 - latest) / tg.$1 * 200 : latest > tg.$2 ? (latest - tg.$2) / tg.$2 * 200 : 0;
+    final w = weights(petId);
+    if (w.isNotEmpty && DateTime.now().difference(w.last.date).inDays > 45) weight -= 8;
+
+    final ratios = [for (var i = 1; i <= 7; i++) careRatio(petId, DateTime.now().subtract(Duration(days: i)))];
+    var routine = avg(ratios, .8) * 100 - 6;
+    routine -= vaccinesFor(petId).where((v) => v.status == 'overdue').length * 15;
+    routine -= remindersFor(petId).where((r) => r.overdue).length * 5;
+    int c(double v) => v.clamp(5, 100).round();
+    return {'Appetite': c(appetite - issues * 6), 'Energy': c(energy - issues * 4), 'Weight': c(weight), 'Routine': c(routine)};
+  }
+
+  /// 0–100 score from the latest check-ins, weight, care routine and vaccines.
+  int wellness(String petId) {
+    final p = wellnessParts(petId).values;
+    return (p.reduce((a, b) => a + b) / p.length).round().clamp(0, 100);
+  }
+
+  // ---------------------------------------------------------------- persistence
+
+  @override
+  void clear() {
+    _care.clear();
+    _careDone.clear();
+    _logs.clear();
+    _weights.clear();
+    _targets.clear();
+    medicines.clear();
+    vaccines.clear();
+    documents.clear();
+    reminders.clear();
+  }
+
+  @override
+  Map<String, dynamic> toJson() {
+    // keep 90 days of care ticks
+    final keep = isoDate(DateTime.now().subtract(const Duration(days: 90)));
+    for (final m in _careDone.values) {
+      m.removeWhere((k, _) => k.compareTo(keep) < 0);
+    }
+    return {
+      'care': _care.map((k, v) => MapEntry(k, v.map((t) => t.toJson()).toList())),
+      'careDone': _careDone,
+      'logs': _logs.map((e) => e.toJson()).toList(),
+      'weights': _weights.map((e) => e.toJson()).toList(),
+      'targets': _targets,
+      'medicines': medicines.map((e) => e.toJson()).toList(),
+      'vaccines': vaccines.map((e) => e.toJson()).toList(),
+      'documents': documents.map((e) => e.toJson()).toList(),
+      'reminders': reminders.map((e) => e.toJson()).toList(),
+    };
+  }
+
+  @override
+  void fromJson(Map<String, dynamic> j) {
+    List<Map<String, dynamic>> list(String k) => ((j[k] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+    ((j['care'] as Map?) ?? const {}).forEach((k, v) => _care['$k'] = (v as List).map((e) => CareTask.fromJson((e as Map).cast<String, dynamic>())).toList());
+    ((j['careDone'] as Map?) ?? const {}).forEach((pet, days) {
+      _careDone['$pet'] = (days as Map).map((d, ids) => MapEntry('$d', (ids as List).map((e) => '$e').toList()));
+    });
+    ((j['targets'] as Map?) ?? const {}).forEach((k, v) => _targets['$k'] = (v as List).map((e) => (e as num).toDouble()).toList());
+    _logs.addAll(list('logs').map(DailyLog.fromJson));
+    _weights.addAll(list('weights').map(WeightEntry.fromJson));
+    medicines.addAll(list('medicines').map(Medicine.fromJson));
+    vaccines.addAll(list('vaccines').map(Vaccine.fromJson));
+    documents.addAll(list('documents').map(HealthDoc.fromJson));
+    reminders.addAll(list('reminders').map(Reminder.fromJson));
+  }
+
+  // ---------------------------------------------------------------- demo
+
+  @override
+  void seedDemo(Object services) {
+    final s = services as AppServices;
+    final now = DateTime.now();
+    final today = _dateOnly(now);
+    DateTime ago(int d) => today.subtract(Duration(days: d));
+    DateTime ahead(int d) => today.add(Duration(days: d));
+    final rnd = math.Random(7);
+    const family = ['Sara', 'Sam'];
+
+    bindPets(s.pets);
+    for (final pet in s.pets.pets) {
+      final id = pet.id;
+      final dog = pet.species == 'dog';
+      ensureCare(pet);
+      final tasks = _defs(id);
+
+      // care: 6 full days in a row, a missed task 7 days ago, today partly done
+      final done = _careDone.putIfAbsent(id, () => {});
+      for (var d = 13; d >= 1; d--) {
+        final ids = tasks.map((t) => t.id).toList();
+        if (d == 7) ids.removeLast();
+        if (d == 10) ids.removeAt(0);
+        done[isoDate(ago(d))] = ids;
+      }
+      done[todayIso()] = tasks.take(2).map((t) => t.id).toList();
+
+      // a week of check-ins (Milo drank more water the last three days)
+      for (var d = 7; d >= 1; d--) {
+        _logs.add(DailyLog(
+          id: newId('l$d$id'),
+          petId: id,
+          date: ago(d),
+          appetite: d == 5 ? 1 : (d % 3 == 0 ? 3 : 2),
+          energy: d == 5 ? 1 : (d % 4 == 0 ? 3 : 2),
+          mood: d == 5 ? 'calm' : (dog ? 'happy' : 'calm'),
+          water: dog && d <= 3 ? 'high' : 'normal',
+          stool: d == 5 ? 'soft' : 'normal',
+          note: dog && d == 2 ? 'Long walk in the sun, drank a lot after.' : (!dog && d == 4 ? 'Slept on the sofa most of the day.' : null),
+          by: family[d % 2],
+        ));
+      }
+
+      // weight: 6 months of entries; Milo 13.8 → 14.2 kg over the last 30 days
+      final endKg = dog ? 14.2 : 5.1;
+      final startKg = dog ? 13.8 : 5.0;
+      for (var d = 180; d > 0; d -= (d > 30 ? 14 : 4)) {
+        double kg;
+        if (d > 30) {
+          kg = startKg - (d - 30) / 150 * (dog ? .5 : .15) + (rnd.nextDouble() - .5) * (dog ? .12 : .04);
+        } else {
+          kg = startKg + (30 - d) / 30 * (endKg - startKg) + (d == 0 ? 0 : (rnd.nextDouble() - .5) * (dog ? .1 : .03));
+        }
+        _weights.add(WeightEntry(id: newId('w$d$id'), petId: id, date: ago(d), kg: double.parse(kg.toStringAsFixed(2))));
+      }
+      _weights.add(WeightEntry(id: newId('w0$id'), petId: id, date: today, kg: endKg));
+      _targets[id] = dog ? [13.5, 15.0] : [4.5, 5.5];
+
+      if (dog) {
+        vaccines.addAll([
+          Vaccine(id: 'v_milo_rab', petId: id, name: 'Rabies', given: DateTime(now.year - 3, ahead(11).month, ahead(11).day), due: ahead(11)),
+          Vaccine(id: 'v_milo_dhpp', petId: id, name: 'DHPP booster', given: ago(115), due: ago(115).add(const Duration(days: 365))),
+          Vaccine(id: 'v_milo_bord', petId: id, name: 'Bordetella', given: ago(265), due: ago(265).add(const Duration(days: 365))),
+          Vaccine(id: 'v_milo_lepto', petId: id, name: 'Leptospirosis', given: ago(115), due: ago(115).add(const Duration(days: 365))),
+        ]);
+        medicines.addAll([
+          Medicine(id: 'm_milo_apo', petId: id, name: 'Apoquel', frequency: 'daily', times: ['08:00'], withFood: true, start: ago(12), end: ahead(18), supply: 18, notes: 'For the itchy skin flare-up.', given: [for (var d = 12; d >= 1; d--) '${isoDate(ago(d))}:0', '${todayIso()}:0']),
+          Medicine(id: 'm_milo_hw', petId: id, name: 'Heartworm chew', frequency: 'monthly', times: ['20:00'], start: DateTime(now.year, now.month - 3, now.day)),
+        ]);
+        documents.addAll([
+          HealthDoc(id: 'd_milo_vax', petId: id, title: 'Vaccination certificate', date: ago(112), kind: 'file', pages: 1, note: 'Rabies, DHPP and Leptospirosis.'),
+          HealthDoc(id: 'd_milo_blood', petId: id, title: 'Blood panel results', date: ago(182), kind: 'file', pages: 3, note: 'All values in the normal range.'),
+          HealthDoc(id: 'd_milo_adopt', petId: id, title: 'Adoption papers', date: DateTime(now.year - 3, 4, 14), kind: 'file', pages: 2),
+          HealthDoc(id: 'd_milo_note', petId: id, title: 'Food allergy note', date: ago(40), kind: 'note', note: 'Itchy after chicken treats. Fine on lamb and fish. Avoid chicken.'),
+        ]);
+        reminders.addAll([
+          Reminder(id: 'r_milo_flea', petId: id, title: 'Flea & tick treatment', due: ahead(3), every: 30, history: [ago(27)]),
+          Reminder(id: 'r_milo_rab', petId: id, title: 'Rabies booster', due: ahead(11), every: 365),
+          Reminder(id: 'r_milo_worm', petId: id, title: 'Worming', due: ahead(24), every: 90, history: [ago(66)]),
+          Reminder(id: 'r_milo_check', petId: id, title: 'Annual check-up', due: ahead(40), every: 365, history: [ago(325)], notes: 'Check the itchy paws.'),
+          Reminder(id: 'r_milo_nail', petId: id, title: 'Nail trim', due: ago(1), every: 30, history: [ago(31)]),
+        ]);
+      } else {
+        vaccines.addAll([
+          Vaccine(id: 'v_miso_rab', petId: id, name: 'Rabies', given: ago(200), due: ago(200).add(const Duration(days: 365 * 3))),
+          Vaccine(id: 'v_miso_fvrcp', petId: id, name: 'FVRCP', given: ago(200), due: ago(200).add(const Duration(days: 365))),
+        ]);
+        documents.addAll([
+          HealthDoc(id: 'd_miso_vax', petId: id, title: 'Vaccine card', date: ago(200), kind: 'file', pages: 1),
+          HealthDoc(id: 'd_miso_dent', petId: id, title: 'Dental check notes', date: ago(95), kind: 'note', note: 'Mild tartar on back teeth. Recheck in 6 months.'),
+        ]);
+        reminders.addAll([
+          Reminder(id: 'r_miso_flea', petId: id, title: 'Flea & worm treatment', due: ahead(5), every: 30, history: [ago(25)]),
+          Reminder(id: 'r_miso_dent', petId: id, title: 'Dental check', due: ahead(85), every: 180, history: [ago(95)]),
+          Reminder(id: 'r_miso_check', petId: id, title: 'Annual check-up', due: ahead(120), every: 365),
+        ]);
+      }
+    }
+    save();
+  }
+}
