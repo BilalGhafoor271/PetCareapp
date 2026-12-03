@@ -51,16 +51,11 @@ class AvatarLayers {
           ? '<ellipse cx="100" cy="126" rx="29" ry="21" fill="$muzzle"/>'
           : '<ellipse cx="91" cy="125" rx="13" ry="10" fill="$muzzle"/><ellipse cx="109" cy="125" rx="13" ry="10" fill="$muzzle"/>';
       s += '<ellipse cx="68" cy="120" rx="8" ry="5" fill="#FF9F8E" opacity=".55"/><ellipse cx="132" cy="120" rx="8" ry="5" fill="#FF9F8E" opacity=".55"/>';
-      if (mood == 'calm') {
-        final ry = closed ? 0.6 : 7.5;
-        s += '<ellipse cx="78" cy="100" rx="6.5" ry="$ry" fill="$dark"/><ellipse cx="122" cy="100" rx="6.5" ry="$ry" fill="$dark"/>';
-        if (!closed) s += '<circle cx="80.5" cy="97" r="2.2" fill="#fff"/><circle cx="124.5" cy="97" r="2.2" fill="#fff"/>';
-      }
       if (mood == 'happy') s += '<path d="M70 103 Q78 92 86 103M114 103 Q122 92 130 103" fill="none" stroke="$dark" stroke-width="4" stroke-linecap="round"/>';
       if (mood == 'sleepy') s += '<path d="M70 100 Q78 106 86 100M114 100 Q122 106 130 100" fill="none" stroke="$dark" stroke-width="3.6" stroke-linecap="round"/>';
       if (dog) {
         s += '<path d="M89 114 Q100 108 111 114 Q108 124 100 125 Q92 124 89 114Z" fill="$dark"/>';
-        s += mood == 'happy'
+        s += (mood == 'happy' || mood == 'bright')
             ? '<path d="M100 125 L100 130" stroke="$dark" stroke-width="2.6" stroke-linecap="round"/><path d="M89 131 Q100 150 111 131Z" fill="#6B2B2B"/><path d="M94 137 Q100 149 106 137Z" fill="#FF8C8C"/>'
             : '<path d="M100 125 L100 131 M100 131 Q94 137 88 133 M100 131 Q106 137 112 133" fill="none" stroke="$dark" stroke-width="2.6" stroke-linecap="round"/>';
       } else {
@@ -69,13 +64,22 @@ class AvatarLayers {
         if (sp == 'rabbit') s += '<rect x="95" y="129" width="5" height="7" rx="1.5" fill="#fff" stroke="$dark" stroke-width="1.2"/><rect x="100" y="129" width="5" height="7" rx="1.5" fill="#fff" stroke="$dark" stroke-width="1.2"/>';
       }
       if (a == 'bow') s += '<path d="M130 60 L113 49 L115 71Z" fill="$acc"/><path d="M130 60 L147 49 L145 71Z" fill="$acc"/><circle cx="130" cy="60" r="5.5" fill="$accD"/>';
-      if (a == 'glasses') s += '<circle cx="78" cy="100" r="14" fill="rgba(255,255,255,.22)" stroke="$dark" stroke-width="3"/><circle cx="122" cy="100" r="14" fill="rgba(255,255,255,.22)" stroke="$dark" stroke-width="3"/><path d="M92 99 Q100 94 108 99" fill="none" stroke="$dark" stroke-width="3" stroke-linecap="round"/>';
       return _svg(s);
     }
 
     faceOpen = face(false);
-    faceClosed = mood == 'calm' ? face(true) : faceOpen;
-    canBlink = mood == 'calm';
+    faceClosed = faceOpen;
+    canBlink = mood == 'calm' || mood == 'bright'; // open eyes; 'bright' = open eyes + happy smile
+    // Open eyes are their own layer so they can blink and follow the pointer (calm mood only;
+    // happy and sleepy eyes are drawn as curves in the face).
+    if (canBlink) {
+      eyesOpen = _svg('<ellipse cx="78" cy="100" rx="6.5" ry="7.5" fill="$dark"/><ellipse cx="122" cy="100" rx="6.5" ry="7.5" fill="$dark"/>'
+          '<circle cx="80.5" cy="97" r="2.2" fill="#fff"/><circle cx="124.5" cy="97" r="2.2" fill="#fff"/>');
+      eyesClosed = _svg('<ellipse cx="78" cy="100" rx="6.5" ry="0.6" fill="$dark"/><ellipse cx="122" cy="100" rx="6.5" ry="0.6" fill="$dark"/>');
+    }
+    if (a == 'glasses') {
+      glasses = _svg('<circle cx="78" cy="100" r="14" fill="rgba(255,255,255,.22)" stroke="$dark" stroke-width="3"/><circle cx="122" cy="100" r="14" fill="rgba(255,255,255,.22)" stroke="$dark" stroke-width="3"/><path d="M92 99 Q100 94 108 99" fill="none" stroke="$dark" stroke-width="3" stroke-linecap="round"/>');
+    }
     sleepy = mood == 'sleepy';
 
     if (a == 'bandana') {
@@ -97,6 +101,9 @@ class AvatarLayers {
   late final String faceOpen;
   late final String faceClosed;
   late final bool canBlink;
+  String? eyesOpen; // calm and bright moods; moves to follow the pointer
+  String? eyesClosed;
+  String? glasses; // above the eyes
   late final bool sleepy;
   String? bottomAcc;
   String? tag; // swings ±8° around (100,172)
@@ -107,6 +114,6 @@ class AvatarLayers {
   String flat() {
     String inner(String? s) => s == null ? '' : s.substring(s.indexOf('>') + 1, s.lastIndexOf('</svg>'));
     return '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="c"><circle cx="100" cy="100" r="100"/></clipPath></defs><g clip-path="url(#c)">'
-        '${inner(background)}${inner(body)}${inner(earsBack)}${inner(tallLeft)}${inner(head)}${inner(floppyLeft)}${inner(floppyRight)}${inner(faceOpen)}${inner(bottomAcc)}${inner(tag)}</g></svg>';
+        '${inner(background)}${inner(body)}${inner(earsBack)}${inner(tallLeft)}${inner(head)}${inner(floppyLeft)}${inner(floppyRight)}${inner(faceOpen)}${inner(eyesOpen)}${inner(glasses)}${inner(bottomAcc)}${inner(tag)}</g></svg>';
   }
 }

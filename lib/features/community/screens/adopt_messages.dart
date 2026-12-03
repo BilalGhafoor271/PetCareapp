@@ -57,9 +57,9 @@ class AdoptDetailScreen extends StatelessWidget {
   }
 }
 
-String _peerIcon(String type) => switch (type) { 'sitter' => PPIcons.house, 'adopt' => PPIcons.heart, 'lost' => PPIcons.search, _ => PPIcons.users };
+String _peerIcon(String type) => switch (type) { 'adopt' => PPIcons.heart, 'breed' => PPIcons.paw, 'lost' => PPIcons.search, _ => PPIcons.users };
 
-/// All chats (sitters, rescues, lost-pet posters, neighbours).
+/// All chats (rescues, lost-pet posters, neighbours).
 class MessagesScreen extends StatelessWidget {
   const MessagesScreen({super.key});
 
@@ -72,7 +72,7 @@ class MessagesScreen extends StatelessWidget {
       title: 'Messages',
       children: [
         if (list.isEmpty)
-          const PPEmpty('No messages yet. Message a sitter or rescue from their page.')
+          const PPEmpty('No messages yet. Message a rescue or a lost-pet post from its page.')
         else
           PPCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -99,7 +99,8 @@ class MessagesScreen extends StatelessWidget {
                 ),
             ]),
           ),
-        Text('Keep payments in PawPilot and never share bank details in chat.', textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted)),
+        const SampleNote(),
+        Text('Never share bank details or passwords in chat.', textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted)),
       ],
     );
   }
@@ -146,7 +147,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
       _lastCount = t.msgs.length;
       _toBottom();
     }
-    final sitter = t.peerType == 'sitter' ? store.sitter(t.peerId) : null;
     return Scaffold(
       backgroundColor: c.ground,
       body: SafeArea(
@@ -157,7 +157,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
             child: Row(children: [
               PPIconButton(PPIcons.back, label: 'Back', square: true, background: Colors.transparent, onTap: () => Navigator.maybePop(context)),
               const SizedBox(width: 6),
-              sitter != null ? PersonAvatar(sitter.initials, color: hexColor(sitter.color), size: 36) : PPIconBox(_peerIcon(t.peerType), background: c.surface, color: c.ink2, size: 36, radius: 18),
+              PPIconBox(_peerIcon(t.peerType), background: c.surface, color: c.ink2, size: 36, radius: 18),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -165,8 +165,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   if (t.about.isNotEmpty) Text('About ${t.about}', style: PPText.caption.copyWith(color: c.muted, fontSize: 12)),
                 ]),
               ),
-              if (sitter != null) PPPillButton('Profile', onTap: () => Navigator.pushNamed(context, Routes.sitter, arguments: sitter.id)),
               if (t.peerType == 'adopt' && store.adoptById(t.peerId) != null) PPPillButton('Pet', onTap: () => Navigator.pushNamed(context, Routes.adoptDetail, arguments: t.peerId)),
+              if (t.peerType == 'breed' && store.breedById(t.peerId) != null) PPPillButton('Pet', onTap: () => Navigator.pushNamed(context, Routes.breedDetail, arguments: t.peerId)),
               if (t.peerType == 'lost' && store.lostById(t.peerId) != null) PPPillButton('Post', onTap: () => Navigator.pushNamed(context, Routes.lostDetail, arguments: t.peerId)),
             ]),
           ),
@@ -175,6 +175,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
               children: [
+                const Padding(padding: EdgeInsets.only(bottom: 12), child: SampleNote()),
                 if (t.msgs.isEmpty) Padding(padding: const EdgeInsets.only(top: 40), child: PPEmpty('Say hello to ${t.peerName.split(' ').first}.')),
                 for (var i = 0; i < t.msgs.length; i++) ...[
                   if (i == 0 || t.msgs[i].t.difference(t.msgs[i - 1].t).inMinutes > 60)

@@ -95,7 +95,7 @@ class _NewPostScreenState extends State<NewPostScreen> {
                   padding: const EdgeInsets.fromLTRB(4, 4, 14, 4),
                   decoration: BoxDecoration(color: _petId == p.id ? c.ink : c.surface, borderRadius: BorderRadius.circular(999)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    PetAvatar(spec: p.avatar, size: 34, background: colorHex(c.ground), animate: false, label: p.name),
+                    PetAvatar(spec: p.avatar, photo: p.photoPath, size: 34, background: colorHex(c.ground), animate: false, label: p.name),
                     const SizedBox(width: 8),
                     Text('${app.account.firstName} and ${p.name}', style: PPText.text(14, weight: 700, color: _petId == p.id ? c.onInk : c.ink)),
                   ]),

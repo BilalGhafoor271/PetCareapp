@@ -45,26 +45,7 @@ class UrgencyDot extends StatelessWidget {
   }
 }
 
-/// The sky AI orb from the design (40 px with a spark).
-class AiOrb extends StatelessWidget {
-  const AiOrb({super.key, this.size = 40});
-  final double size;
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: Stack(children: [
-          Container(decoration: const BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(center: Alignment(-.35, -.35), radius: .9, colors: [Color(0xFF5B9BE6), Color(0xFF2C6FBF), Color(0xFF1F4F8A)], stops: [0, .55, 1]))),
-          Center(child: PPIcon(PPIcons.spark, size: size * .55, color: Colors.white)),
-        ]),
-      ),
-    );
-  }
-}
-
-/// "AI · offline on your phone" caption, always shown next to AI output.
+/// Small caption above a group of results ("Could be", "Sounds like").
 class AiLabel extends StatelessWidget {
   const AiLabel(this.text, {super.key});
   final String text;
@@ -72,8 +53,6 @@ class AiLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pp;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      PPIcon(PPIcons.spark, size: 13, color: c.skyText),
-      const SizedBox(width: 5),
       Flexible(child: Text(text, style: PPText.text(12, weight: 800, color: c.skyText))),
     ]);
   }
@@ -274,9 +253,9 @@ class MedicineList extends StatelessWidget {
   }
 }
 
-/// Footer line: "AI guidance, not a diagnosis."
+/// Footer line: "General guidance, not a diagnosis."
 class AiDisclaimer extends StatelessWidget {
-  const AiDisclaimer({super.key, this.text = 'AI guidance from your phone, not a diagnosis.'});
+  const AiDisclaimer({super.key, this.text = 'General guidance, not a diagnosis.'});
   final String text;
   @override
   Widget build(BuildContext context) => Text(text, textAlign: TextAlign.center, style: PPText.text(12, color: context.pp.ink2));

@@ -3,12 +3,15 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pawpilot/core/routes.dart';
 import 'package:pawpilot/core/theme/colors.dart';
 import 'package:pawpilot/core/theme/theme.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
 import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/ai/ai_brain.dart';
+import 'package:pawpilot/features/ai/screens/symptom_check_screen.dart';
+import 'package:pawpilot/features/ai/ai_routes.dart';
 import 'package:pawpilot/features/ai/screens/chat_screen.dart';
 import 'package:pawpilot/features/ai/screens/triage_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,6 +36,35 @@ void main() {
   const milo = AiPetInfo(name: 'Milo', species: 'dog', ageYears: 2, weightKg: 14.2, allergies: 'Chicken');
 
   Widget host(Widget child) => AppScope(services: services, child: MaterialApp(theme: buildTheme(PPColors.light), home: child));
+
+  test('symptom check: serious signs fit what was picked', () {
+    final signs = engine.emergencySignsFor('dog');
+    expect(relatedSigns('Licking paws Scratching ears Red skin Head shaking', signs), isEmpty);
+    expect(relatedSigns('Vomiting', signs), contains('Ate something toxic'));
+    expect(relatedSigns('Vomiting', signs), isNot(contains('Heavy bleeding')));
+    expect(relatedSigns('coughing a lot', signs), contains('Struggling to breathe'));
+    expect(relatedSigns('Limping', signs).first, startsWith("Can't walk"));
+    expect(relatedSigns('Vomiting diarrhea coughing limping bleeding', signs).length, lessThanOrEqualTo(4));
+  });
+
+  test('chat: naming a tool opens that tool, not the symptom check', () {
+    final b = AiBrain(engine);
+    String? route(String q) => b.reply(q, milo).actions.firstOrNull?.route;
+    expect(route('body map'), Routes.bodyMap);
+    expect(route('where does it hurt'), Routes.bodyMap);
+    expect(route('check his ears'), Routes.bodyMap);
+    expect(route('food check'), Routes.food);
+    expect(route('check food'), Routes.food);
+    expect(route('first aid'), Routes.firstAid);
+    expect(route('open first aid guides'), Routes.firstAid);
+    expect(route('sos'), Routes.sos);
+    expect(route('symptom check'), Routes.symptomCheck);
+    expect(route('my checks'), Routes.aiHistory);
+    // real questions still get real answers
+    expect(b.reply('first aid for choking', milo).actions.first.route, Routes.guide);
+    expect(b.reply('Can Milo eat grapes?', milo).text, contains('poison'));
+    expect(b.reply('his ears are red and smelly', milo).triage, isNotNull);
+  });
 
   test('chat brain: "my dog is vomiting" names at least one condition', () {
     final r = AiBrain(engine).reply('my dog is vomiting', milo);
@@ -83,5 +115,31 @@ void main() {
     final otc = r.conditions.first.condition.otc('dog');
     expect(find.text(otc.first), findsOneWidget);
     expect(services.ai.history('p_milo').any((c) => c.kind == 'symptom'), isTrue); // saved to history
+  });
+
+  testWidgets('body map shows its own result (no detour through the symptom page)', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(AppScope(
+      services: services,
+      child: MaterialApp(
+        theme: buildTheme(PPColors.light),
+        initialRoute: Routes.bodyMap,
+        routes: aiRoutes,
+      ),
+    ));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.bySemanticsLabel('Ears').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Scratching ears'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('See result'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(TriageScreen), findsOneWidget);
+    expect(find.byType(SymptomCheckScreen), findsNothing);
   });
 }

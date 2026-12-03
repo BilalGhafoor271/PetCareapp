@@ -54,7 +54,7 @@ class RemInfo {
   final String what, why;
   final List<String> steps, bring;
   final List<num>? cost; // [low, high] in USD before the region factor
-  final String? act; // 'book' | 'ask' | 'sitters' | null
+  final String? act; // 'book' | 'ask' | null
 
   static RemInfo forTitle(String title) {
     final list = (AppContent.instance.raw['REM_INFO'] as List?) ?? const [];
@@ -307,8 +307,37 @@ class HealthDoc {
 }
 
 /// One daily check-in. [appetite] indexes APPETITE (0 None .. 3 Hungry), [energy] indexes ENERGY (0 Very low .. 3 Playful).
+/// Something done for a pet, logged with one tap ("Fed at 8:05 by Sara").
+class CareEvent {
+  CareEvent({required this.id, required this.petId, required this.kind, required this.at, this.by, this.taskId});
+  final String id;
+  final String petId;
+  final String kind; // a [kQuickLogs] key
+  final DateTime at;
+  final String? by;
+  final String? taskId; // the daily-care task this ticked, so Undo can untick it
+
+  Map<String, dynamic> toJson() => {'id': id, 'petId': petId, 'kind': kind, 'at': at.toIso8601String(), 'by': by, 'taskId': taskId};
+  factory CareEvent.fromJson(Map<String, dynamic> j) =>
+      CareEvent(id: j['id'], petId: j['petId'] ?? '', kind: j['kind'] ?? 'food', at: DateTime.tryParse(j['at'] ?? '') ?? DateTime.now(), by: j['by'], taskId: j['taskId']);
+}
+
+/// One-tap logs on the Health tab: (key, button label, past-tense label, care-task kind it ticks).
+const kQuickLogs = [
+  ('food', 'Fed', 'Fed', 'food'),
+  ('walk', 'Walk', 'Walked', 'walk'),
+  ('water', 'Water', 'Fresh water', 'water'),
+  ('poop', 'Poop', 'Pooped', 'litter'),
+  ('pee', 'Pee', 'Peed', ''),
+  ('treat', 'Treat', 'Had a treat', ''),
+  ('play', 'Play', 'Played', 'play'),
+  ('groom', 'Brush', 'Brushed', 'groom'),
+];
+
+String quickLogLabel(String kind) => kQuickLogs.where((q) => q.$1 == kind).map((q) => q.$3).firstOrNull ?? kind;
+
 class DailyLog {
-  DailyLog({required this.id, required this.petId, required this.date, this.appetite, this.energy, this.mood, this.water, this.stool, this.vomit = 0, List<String>? symptoms, this.note, this.bcs, this.by}) : symptoms = symptoms ?? [];
+  DailyLog({required this.id, required this.petId, required this.date, this.appetite, this.energy, this.mood, this.water, this.stool, this.vomit = 0, List<String>? symptoms, this.note, this.bcs, this.by, this.feel}) : symptoms = symptoms ?? [];
   final String id;
   final String petId;
   DateTime date; // the day (time ignored)
@@ -322,6 +351,7 @@ class DailyLog {
   String? note;
   int? bcs; // 1..5
   String? by;
+  String? feel; // one-tap answer: 'good' | 'meh' | 'sick'
 
   String? get appetiteLabel => appetite == null ? null : HealthContent.appetite.elementAtOrNull(appetite!);
   String? get energyLabel => energy == null ? null : HealthContent.energy.elementAtOrNull(energy!);
@@ -333,6 +363,7 @@ class DailyLog {
   /// Things worth watching in this log (same rules as the old app's logFlags).
   List<String> get flags {
     final f = <String>[];
+    if (feel == 'sick') f.add('Seems unwell');
     if (appetite != null && appetite! <= 1) f.add(appetite == 0 ? 'Not eating' : 'Ate little');
     if (energy != null && energy! <= 1) f.add('Low energy');
     if (stool == 'diarrhea') {
@@ -361,7 +392,7 @@ class DailyLog {
 
   Map<String, dynamic> toJson() => {
         'id': id, 'petId': petId, 'date': isoDate(date), 'appetite': appetite, 'energy': energy, 'mood': mood, 'water': water,
-        'stool': stool, 'vomit': vomit, 'symptoms': symptoms, 'note': note, 'bcs': bcs, 'by': by,
+        'stool': stool, 'vomit': vomit, 'symptoms': symptoms, 'note': note, 'bcs': bcs, 'by': by, 'feel': feel,
       };
   factory DailyLog.fromJson(Map<String, dynamic> j) => DailyLog(
         id: j['id'],
@@ -377,6 +408,7 @@ class DailyLog {
         note: j['note'],
         bcs: (j['bcs'] as num?)?.toInt(),
         by: j['by'],
+        feel: j['feel'],
       );
 }
 
@@ -445,6 +477,47 @@ class HealthStore extends Repo {
     final list = _defs(petId).map((t) => t.copy(done: done.contains(t.id))).toList();
     list.sort((a, b) => (a.time ?? '99').compareTo(b.time ?? '99'));
     return list;
+  }
+
+  // ---------------------------------------------------------------- one-tap daily logs
+  final List<CareEvent> _events = [];
+
+  /// Logs on [day], newest first.
+  List<CareEvent> eventsOn(String petId, DateTime day) =>
+      _events.where((e) => e.petId == petId && _sameDay(e.at, day)).toList()..sort((a, b) => b.at.compareTo(a.at));
+
+  CareEvent? lastEvent(String petId, String kind) {
+    CareEvent? best;
+    for (final e in _events) {
+      if (e.petId == petId && e.kind == kind && (best == null || e.at.isAfter(best.at))) best = e;
+    }
+    return best;
+  }
+
+  /// Log [kind] now. Also ticks the first undone daily-care task of the same kind (Fed → Breakfast).
+  CareEvent logEvent(String petId, String kind, {String? by, DateTime? at}) {
+    final careKind = kQuickLogs.where((q) => q.$1 == kind).map((q) => q.$4).firstOrNull ?? '';
+    String? ticked;
+    if (careKind.isNotEmpty) {
+      final task = careTasks(petId).where((t) => !t.done && t.kind == careKind).firstOrNull;
+      if (task != null) {
+        _careDone.putIfAbsent(petId, () => {}).putIfAbsent(todayIso(), () => []).add(task.id);
+        ticked = task.id;
+      }
+    }
+    final e = CareEvent(id: newId('ev'), petId: petId, kind: kind, at: at ?? DateTime.now(), by: by, taskId: ticked);
+    _events.add(e);
+    save();
+    return e;
+  }
+
+  /// Remove a log (Undo). Unticks the care task it ticked.
+  void removeEvent(String id) {
+    final e = _events.where((x) => x.id == id).firstOrNull;
+    if (e == null) return;
+    _events.remove(e);
+    if (e.taskId != null) _careDone[e.petId]?[isoDate(e.at)]?.remove(e.taskId);
+    save();
   }
 
   void toggleCare(String petId, String taskId) {
@@ -716,6 +789,7 @@ class HealthStore extends Repo {
     _careDone.clear();
     _logs.clear();
     _weights.clear();
+    _events.clear();
     _targets.clear();
     medicines.clear();
     vaccines.clear();
@@ -735,6 +809,7 @@ class HealthStore extends Repo {
       'careDone': _careDone,
       'logs': _logs.map((e) => e.toJson()).toList(),
       'weights': _weights.map((e) => e.toJson()).toList(),
+      'events': _events.where((e) => e.at.isAfter(DateTime.now().subtract(const Duration(days: 60)))).map((e) => e.toJson()).toList(),
       'targets': _targets,
       'medicines': medicines.map((e) => e.toJson()).toList(),
       'vaccines': vaccines.map((e) => e.toJson()).toList(),
@@ -753,6 +828,7 @@ class HealthStore extends Repo {
     ((j['targets'] as Map?) ?? const {}).forEach((k, v) => _targets['$k'] = (v as List).map((e) => (e as num).toDouble()).toList());
     _logs.addAll(list('logs').map(DailyLog.fromJson));
     _weights.addAll(list('weights').map(WeightEntry.fromJson));
+    _events.addAll(list('events').map(CareEvent.fromJson));
     medicines.addAll(list('medicines').map(Medicine.fromJson));
     vaccines.addAll(list('vaccines').map(Vaccine.fromJson));
     documents.addAll(list('documents').map(HealthDoc.fromJson));
@@ -769,7 +845,7 @@ class HealthStore extends Repo {
     DateTime ago(int d) => today.subtract(Duration(days: d));
     DateTime ahead(int d) => today.add(Duration(days: d));
     final rnd = math.Random(7);
-    const family = ['Sara', 'Sam'];
+    const family = ['Sara', 'Ali']; // the demo owner and a helper (Settings › Family and helpers)
 
     bindPets(s.pets);
     for (final pet in s.pets.pets) {
@@ -857,6 +933,15 @@ class HealthStore extends Repo {
           Reminder(id: 'r_miso_dent', petId: id, title: 'Dental check', due: ahead(85), every: 180, history: [ago(95)]),
           Reminder(id: 'r_miso_check', petId: id, title: 'Annual check-up', due: ahead(120), every: 365),
         ]);
+      }
+      // one-tap logs: this morning (only times already passed) and yesterday
+      final plan = dog
+          ? [('walk', 7, 30, 'Sara'), ('poop', 7, 40, 'Sara'), ('food', 8, 5, 'Sara'), ('water', 9, 0, 'Ali')]
+          : [('food', 7, 45, 'Sara'), ('water', 8, 0, 'Sara')];
+      for (final (k, hh, mm, by) in plan) {
+        final t = DateTime(today.year, today.month, today.day, hh, mm);
+        if (t.isBefore(now)) _events.add(CareEvent(id: 'ev_${id}_$k', petId: id, kind: k, at: t, by: by));
+        _events.add(CareEvent(id: 'ev_${id}_${k}_y', petId: id, kind: k, at: t.subtract(const Duration(days: 1)), by: by));
       }
     }
     save();

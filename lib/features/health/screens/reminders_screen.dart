@@ -350,8 +350,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
             PPSectionHeader('For ${pet.name}'),
             PPCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [bullets('', personal)])),
           ],
-          if (aiAction != null) PPButton(aiAction.$1, kind: PPButtonKind.ai, icon: PPIcons.sparks, onTap: aiAction.$2),
-          if (info.act == 'sitters') PPButton('Find a groomer or sitter', kind: PPButtonKind.outline, icon: PPIcons.paw, onTap: () => Navigator.pushNamed(context, Routes.sitters)),
+          if (aiAction != null) PPButton(aiAction.$1, kind: PPButtonKind.ai, icon: PPIcons.pulse, onTap: aiAction.$2),
           PPField(label: 'Notes', controller: _notes, hint: 'e.g. Ask about the small lump on his side', maxLines: 3, onChanged: (_) => _dirty = true),
           if (r.history.isNotEmpty) ...[
             const PPSectionHeader('History'),

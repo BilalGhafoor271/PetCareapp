@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/avatar/pet_avatar.dart';
 import '../../core/format.dart';
+import '../../core/avatar/pet_avatar.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
@@ -18,61 +18,21 @@ class AiTab extends StatelessWidget {
     final c = context.pp;
     final pet = app.pets.active;
     final name = pet?.name ?? 'your pet';
-    final he = pet?.sex == 'f' ? 'she' : 'he';
-    final his = pet?.sex == 'f' ? 'her' : 'his';
     final checks = pet == null ? <AiCheck>[] : app.ai.history(pet.id);
-    final noticed = pet == null ? null : app.ai.noticed(pet.id);
 
     final tools = [
       ('Symptom check', 'Type what you see', PPIcons.pulse, c.redSoft, c.redText, Routes.symptomCheck),
       ('Body map', 'Tap where it hurts', PPIcons.paw, c.tanSoft, c.tanText, Routes.bodyMap),
       ('First aid', 'Step-by-step guides', PPIcons.aid, c.redSoft, c.redText, Routes.firstAid),
       ('Food check', 'Can $name eat this?', PPIcons.food, c.tanSoft, c.tanText, Routes.food),
-      ('Photo check', 'Skin, eyes, ears, poop', PPIcons.camera, c.skySoft, c.skyText, Routes.photoScan),
-      ('Care plan', 'Routine for $name', PPIcons.plan, c.skySoft, c.skyText, Routes.carePlan),
     ];
-    final asks = ['Can $name eat grapes?', 'Why does $he scratch $his ears?', if (pet?.ageLabel.isNotEmpty == true) 'How much exercise at ${pet!.ageLabel}?' else 'How much exercise?'];
 
     return PPTabPage(
       title: 'PawPilot AI',
-      titleWidget: Row(children: [
-        const AiOrb(),
-        const SizedBox(width: 10),
-        Flexible(child: Text('PawPilot AI', style: PPText.display(28, spacing: -.6, color: c.ink), overflow: TextOverflow.ellipsis)),
-      ]),
       actions: [PPIconButton(PPIcons.history, label: 'Check history', onTap: () => Navigator.pushNamed(context, Routes.aiHistory))],
       bottom: _Dock(name: name),
       children: [
-        if (pet != null)
-          PPEnter(
-            child: PPCard(
-              radius: 20,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(children: [
-                PetAvatar(spec: pet.avatar, size: 40, background: '#EEF2E6'),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Answers tailored to ${pet.name}', style: PPText.text(13, weight: 800, color: c.skyText)),
-                    Text(
-                      [
-                        if (pet.breed.isNotEmpty) pet.breed else pet.speciesLabel,
-                        if (pet.ageLabel.isNotEmpty) pet.ageLabel,
-                        if (pet.weightKg != null) Fmt.weight(pet.weightKg!, app.account.weightUnit),
-                        if (pet.allergies.isNotEmpty) '${pet.allergies.toLowerCase()} allergy',
-                      ].join(' · '),
-                      style: PPText.text(13, color: c.ink2),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ]),
-                ),
-              ]),
-            ),
-          ),
-        PPEnter(index: 1, child: Text("What's going on\nwith $name?", style: PPText.display(30, height: 34, spacing: -.8, color: c.ink))),
-        if (noticed != null)
-          PPEnter(index: 1, child: PPAiNote(title: 'AI NOTICED', onTap: checks.isEmpty ? null : () => _openCheck(context, checks.first), child: Text(noticed))),
+        PPEnter(index: 1, child: _Heading(name: name, canSwitch: app.pets.pets.length > 1)),
         PPEnter(
           index: 2,
           child: LayoutBuilder(builder: (context, box) {
@@ -119,14 +79,6 @@ class AiTab extends StatelessWidget {
               PPIcon(PPIcons.chev, size: 18, color: c.redText),
             ]),
           ),
-        ),
-        PPEnter(
-          index: 3,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Try asking', style: PPText.text(15, weight: 800, color: c.ink2)),
-            const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 8, children: [for (final q in asks) SkyChip(q, onTap: () => Navigator.pushNamed(context, Routes.chat, arguments: q))]),
-          ]),
         ),
         if (checks.isNotEmpty)
           PPEnter(
@@ -221,14 +173,59 @@ class _DockState extends State<_Dock> {
                 ),
               ),
             ),
-            PPIconButton(PPIcons.camera, label: 'Photo check', background: c.ground, onTap: () => Navigator.pushNamed(context, Routes.photoScan)),
-            const SizedBox(width: 6),
             PPIconButton(PPIcons.send, label: 'Send', background: c.sky, color: Colors.white, onTap: _send),
           ]),
         ),
         const SizedBox(height: 6),
-        Text('AI guidance, not a diagnosis. Works offline.', style: PPText.text(12, color: c.ink2)),
+        Text('General guidance, not a diagnosis. Works offline.', style: PPText.text(12, color: c.ink2)),
       ]),
     );
+  }
+}
+
+/// "What's going on with Kongo?". With more than one pet, tap the name to choose which pet you mean.
+class _Heading extends StatelessWidget {
+  const _Heading({required this.name, required this.canSwitch});
+  final String name;
+  final bool canSwitch;
+
+  void _pick(BuildContext context) {
+    final app = context.appRead;
+    showPPSheet(context, title: 'Which pet?', builder: (ctx) {
+      final c = ctx.pp;
+      return Column(children: [
+        for (final (i, p) in app.pets.pets.indexed)
+          PPListRow(
+            divider: i > 0,
+            leading: PetAvatar(spec: p.avatar, photo: p.photoPath, size: 44, background: '#FFE6D3', animate: false, label: p.name),
+            title: p.name,
+            subtitle: '${p.breed.isEmpty ? p.speciesLabel : p.breed} · ${p.ageLabel}',
+            trailing: p.id == app.pets.active?.id ? PPIcon(PPIcons.check, color: c.leaf) : null,
+            onTap: () {
+              app.pets.select(p.id);
+              Navigator.pop(ctx);
+            },
+          ),
+      ]);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final style = PPText.display(30, height: 34, spacing: -.8, color: c.ink);
+    if (!canSwitch) return Text("What's going on\nwith $name?", style: style);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text("What's going on with", style: style),
+      PPTap(
+        onTap: () => _pick(context),
+        semanticLabel: 'Choose pet, now $name',
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: Text('$name?', style: style.copyWith(decoration: TextDecoration.underline, decorationColor: c.line, decorationThickness: 2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 6),
+          PPIcon(PPIcons.down, size: 24, color: c.ink),
+        ]),
+      ),
+    ]);
   }
 }

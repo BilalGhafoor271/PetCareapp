@@ -1,4 +1,5 @@
 import '../../core/routes.dart';
+import '../../engine/allergy.dart';
 import '../../data/repo.dart';
 import '../../engine/condition.dart';
 import '../../engine/symptom_engine.dart';
@@ -377,6 +378,26 @@ class AiBrain {
     return out;
   }
 
+  // ---------------------------------------------------------------- tools by name
+  static final _tools = <(RegExp, String, String Function(AiPetInfo), String)>[
+    (RegExp(r'^(i want to |i wanna |can you |please |how do i )?(check|look at) (his|her|its|my (dog|cat|pet|rabbit).?s|the|\w+.?s) (eyes?|ears?|paws?|mouth|teeth|skin|coat|belly|tummy|legs?|tail)\??$'), 'Open body map', (p) => 'Tap that spot on ${p.name} in the body map, then pick what you see.', Routes.bodyMap),
+    (RegExp(r'body ?map|where (does|is) (it|he|she) hurt|which (body )?part|tap where'), 'Open body map', (p) => 'Tap the spot where ${p.name} has a problem, then pick what you see.', Routes.bodyMap),
+    (RegExp(r'symptoms? check(er)?|check (his |her |my |the |my pet.?s |\w+.?s )?symptoms?|^check (my )?(dog|cat|pet|rabbit)$'), 'Open symptom check', (p) => 'Type or tap what you see and I will tell you how urgent it is.', Routes.symptomCheck),
+    (RegExp(r'food ?check(er)?|check (a |the |some )?food|food (list|safety)|safe foods?'), 'Open food check', (p) => 'Search any food to see if ${p.name} can eat it.', Routes.food),
+    (RegExp(r'^(open |show )?(the )?first ?aid( guides?| list)?$|first ?aid guides'), 'Open first aid', (p) => 'Pick a guide for step-by-step help.', Routes.firstAid),
+    (RegExp(r'^(open |call )?(sos|helplines?|emergency( help| numbers?)?)$'), 'Open SOS', (p) => 'Helplines and urgent first aid are here.', Routes.sos),
+    (RegExp(r'(past|recent|old|my) checks|check history|^history$'), 'Open check history', (p) => 'Here are ${p.name}\'s past checks.', Routes.aiHistory),
+  ];
+
+  /// (reply, button label, route) when the message names a tool and nothing more specific.
+  (String, String, String)? toolIn(String t, AiPetInfo pet) {
+    if (t.split(RegExp(r'\s+')).length > 7) return null;
+    for (final (re, label, say, route) in _tools) {
+      if (re.hasMatch(t)) return (say(pet), label, route);
+    }
+    return null;
+  }
+
   // ---------------------------------------------------------------- the reply
   /// Answer one message. Pure and offline (no network), so it is safe in tests.
   ChatMsg reply(
@@ -413,6 +434,10 @@ class AiBrain {
         chips: _starterChips(pet),
       );
     }
+
+    // 0. The owner names one of the AI tools ("body map", "food check", "first aid"...): open that tool's own page.
+    final tool = toolIn(t, pet);
+    if (tool != null) return msg(tool.$1, actions: [ChatAction(tool.$2, tool.$3)]);
 
     final flags = engine.redFlags(t, pet.species);
     final food = foodIn(t, pet.species);
@@ -576,7 +601,7 @@ class AiBrain {
       if (top == null) {
         return msg(
           r.urgency == 'emergency' ? 'This can be an emergency. ${r.summary}' : 'I could not match this to one problem. Here is general advice.',
-          bullets: r.homeSteps.take(3).toList(),
+          bullets: safeLines(r.homeSteps.take(3), pet.allergies, pet.name),
           actions: actions,
           urgency: r.urgency,
           triage: r.toJson(),
@@ -599,7 +624,7 @@ class AiBrain {
             'Sounds most like ${top.condition.shortName.toLowerCase()}. ${r.urgency == 'monitor' ? 'Usually handled at home.' : 'Start care at home and watch closely for a few days.'}$others';
       }
       final bullets = <String>[
-        if (r.urgency != 'emergency') ...top.condition.quickSteps.take(3),
+        if (r.urgency != 'emergency') ...safeLines(top.condition.quickSteps.take(3), pet.allergies, pet.name),
         if (otc.isNotEmpty) 'You can buy: ${otc.take(3).join(', ')}',
       ];
       return msg(
@@ -645,7 +670,13 @@ class AiBrain {
         ? ''
         : ' I remember: ${memory.take(2).join(', ').toLowerCase()}.';
     return msg(
-      "I'm not sure I understood. I can check symptoms, foods and first aid for ${pet.name}.$known",
+      "I'm not sure I understood. Tell me what you see, or open a tool below.$known",
+      actions: [
+        ChatAction('Symptom check', Routes.symptomCheck),
+        ChatAction('Body map', Routes.bodyMap),
+        ChatAction('First aid', Routes.firstAid),
+        ChatAction('Food check', Routes.food),
+      ],
       chips: _starterChips(pet),
     );
   }

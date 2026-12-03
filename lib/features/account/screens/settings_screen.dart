@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/avatar/pet_avatar.dart';
+import '../../../core/avatar/pet_photo.dart';
 import '../../../core/format.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
@@ -8,6 +9,7 @@ import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
 import '../account_local.dart';
 import '../widgets/account_widgets.dart';
+import 'recovery_screens.dart';
 
 /// Settings: profile, pets (edit avatar / details, add, remove), app sections, display, sign out.
 class SettingsScreen extends StatelessWidget {
@@ -25,7 +27,7 @@ class SettingsScreen extends StatelessWidget {
         children: [
           PPField(label: 'Name', controller: name, textInputAction: TextInputAction.next),
           const SizedBox(height: 14),
-          PPField(label: 'Phone', controller: phone, keyboardType: TextInputType.phone, helper: 'Shown on the lost-pet tag if you turn that on.'),
+          PPField(label: 'Phone', controller: phone, keyboardType: TextInputType.phone, helper: 'Kept only on this phone. Never shown to other people.'),
           const SizedBox(height: 14),
           PPField(label: 'Email', hint: a.email, helper: 'Your email is how you sign in, so it cannot be changed here.'),
           const SizedBox(height: 18),
@@ -60,7 +62,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _signOut(BuildContext context) async {
-    final ok = await confirmPP(context, title: 'Sign out?', message: 'Your data stays on this phone. Sign in with the same email to get it back.', confirm: 'Sign out');
+    final ok = await confirmPP(context, title: 'Sign out?', message: 'Your data stays on this phone. Log in with your email and password to get it back.', confirm: 'Sign out');
     if (!ok || !context.mounted) return;
     final nav = Navigator.of(context);
     await context.appRead.signOut();
@@ -106,7 +108,7 @@ class SettingsScreen extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (a.plus) PPBadge('Plus', background: c.tanSoft, color: c.tanText, height: 26) else PPIcon(PPIcons.edit, size: 18, color: c.muted),
+                    PPIcon(PPIcons.edit, size: 18, color: c.muted),
                   ],
                 ),
               ),
@@ -153,8 +155,8 @@ class SettingsScreen extends StatelessWidget {
                       SettingsRow(
                         divider: false,
                         icon: PPIcons.users,
-                        title: 'Family sharing',
-                        subtitle: fam.isEmpty ? 'Share care with family or a sitter' : '${fam.join(' and ')} can log and get reminders',
+                        title: 'Family and helpers',
+                        subtitle: fam.isEmpty ? 'People who help care for your pets' : '${fam.join(', ')} help with check-ins',
                         bg: c.leafSoft,
                         fg: c.leaf,
                         onTap: () => Navigator.pushNamed(context, Routes.family),
@@ -168,9 +170,9 @@ class SettingsScreen extends StatelessWidget {
                         onTap: () => Navigator.pushNamed(context, Routes.notifications),
                       ),
                       SettingsRow(
-                        icon: PPIcons.spark,
+                        icon: PPIcons.msg,
                         title: 'PawPilot AI',
-                        subtitle: 'Runs on your phone · memory, photos',
+                        subtitle: 'Runs on your phone',
                         bg: c.skySoft,
                         fg: c.skyText,
                         onTap: () => Navigator.pushNamed(context, Routes.aiSettings),
@@ -193,6 +195,14 @@ class SettingsScreen extends StatelessWidget {
                           onTap: () => Navigator.pushNamed(context, Routes.tag, arguments: app.pets.active!.id),
                         ),
                       SettingsRow(
+                        icon: PPIcons.shield,
+                        title: 'Password and recovery',
+                        subtitle: app.hasRecoveryCode() ? 'Change password or recovery code' : 'Get a recovery code for a forgotten password',
+                        bg: app.hasRecoveryCode() ? c.soft : c.amberSoft,
+                        fg: app.hasRecoveryCode() ? c.ink2 : c.amberText,
+                        onTap: () => showPasswordSheet(context),
+                      ),
+                      SettingsRow(
                         icon: PPIcons.lock,
                         title: 'Privacy and data',
                         subtitle: 'Export or delete your data',
@@ -211,24 +221,6 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   SettingsRow(
                     divider: false,
-                    icon: PPIcons.star,
-                    title: 'PawPilot Plus',
-                    subtitle: a.plus
-                        ? (a.plusStatus == 'active' && a.plusUntil != null ? 'Renews ${Fmt.date(a.plusUntil!)}' : 'Active until ${a.plusUntil == null ? '' : Fmt.date(a.plusUntil!)}')
-                        : 'Share with up to 5 people',
-                    bg: c.tanSoft,
-                    fg: c.tanText,
-                    onTap: () => Navigator.pushNamed(context, Routes.plus),
-                  ),
-                  SettingsRow(
-                    icon: PPIcons.card,
-                    title: 'Payments',
-                    subtitle: local.defaultCard == null ? 'Cards and receipts' : '${local.defaultCard!.label} · ${local.payments.length} receipts',
-                    bg: c.soft,
-                    fg: c.ink2,
-                    onTap: () => Navigator.pushNamed(context, Routes.payments),
-                  ),
-                  SettingsRow(
                     icon: PPIcons.file,
                     title: 'Terms of use',
                     bg: c.soft,
@@ -259,10 +251,6 @@ class SettingsScreen extends StatelessWidget {
                         Text('Appearance', style: PPText.label.copyWith(color: c.ink)),
                         const SizedBox(height: 8),
                         PPSegmented<String>(options: const [('system', 'Auto'), ('light', 'Light'), ('dark', 'Dark')], value: a.theme, onChanged: (v) => a.set((x) => x.theme = v)),
-                        const SizedBox(height: 16),
-                        Text('Weight unit', style: PPText.label.copyWith(color: c.ink)),
-                        const SizedBox(height: 8),
-                        PPSegmented<String>(options: const [('kg', 'Kilograms (kg)'), ('lb', 'Pounds (lb)')], value: a.weightUnit, onChanged: (v) => a.set((x) => x.weightUnit = v)),
                       ],
                     ),
                   ),
@@ -326,6 +314,14 @@ class _PetCard extends StatelessWidget {
   final String unit;
   final VoidCallback onRemove;
 
+  Future<void> _photo(BuildContext context) async {
+    final pets = context.appRead.pets;
+    final choice = await choosePetPhoto(context, petId: pet.id, petName: pet.name, current: pet.photoPath);
+    if (choice == null) return;
+    pet.photoPath = choice is PetPhotoPicked ? choice.path : null;
+    pets.update(pet);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
@@ -337,8 +333,25 @@ class _PetCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Bob(
-                child: PetAvatar(spec: pet.avatar, size: 84, label: "${pet.name}'s avatar"),
+              PPTap(
+                onTap: () => _photo(context),
+                semanticLabel: pet.photoPath == null ? 'Add a photo of ${pet.name}' : 'Change ${pet.name}\'s photo',
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Bob(child: PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 84, label: "${pet.name}'s avatar")),
+                    Positioned(
+                      right: -4,
+                      bottom: -2,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(color: c.ink, shape: BoxShape.circle, border: Border.all(color: c.surface, width: 2.5)),
+                        child: Center(child: PPIcon(PPIcons.camera, size: 14, color: c.onInk)),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(

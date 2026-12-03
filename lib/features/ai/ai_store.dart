@@ -105,21 +105,6 @@ class AiStore extends Repo {
     save();
   }
 
-  /// Short "AI noticed" line for Home, or null.
-  String? noticed(String petId) {
-    final recent = history(petId).where((c) => c.kind == 'symptom' && DateTime.now().difference(c.date).inDays <= 7).toList();
-    if (recent.isEmpty) return null;
-    final c = recent.first;
-    final when = _when(c.date);
-    final same = recent.where((x) => _words(x.title).intersection(_words(c.title)).isNotEmpty).length;
-    if (same >= 2) return '"${c.title}" came up $same times this week. Worth a closer look.';
-    return switch (c.urgency) {
-      'emergency' => '$when: "${c.title}". How is your pet doing now?',
-      'today' => '$when: "${c.title}" needed close care. Log how things went.',
-      _ => '$when: "${c.title}". If eating and playing normally, no action needed.',
-    };
-  }
-
   // ---------------------------------------------------------------- saved triage results
   TriageResult? savedResult(String checkId) {
     final j = _results[checkId];
@@ -277,14 +262,5 @@ class AiStore extends Repo {
       _memory[miso.id] = ['Indoor cat'];
     }
     save();
-  }
-
-  static Set<String> _words(String t) => t.toLowerCase().split(RegExp(r'[^a-z]+')).where((w) => w.length > 4).map((w) => w.substring(0, 5)).toSet();
-
-  static String _when(DateTime d) {
-    final days = DateTime.now().difference(DateTime(d.year, d.month, d.day)).inDays;
-    if (days <= 0) return 'Today';
-    if (days == 1) return 'Yesterday';
-    return '$days days ago';
   }
 }

@@ -9,7 +9,7 @@ import 'tappable.dart';
 
 /// Labelled text field (54 high, radius 16) with optional unit suffix ("kg").
 class PPField extends StatelessWidget {
-  const PPField({super.key, this.label, this.controller, this.hint, this.suffix, this.keyboardType, this.onChanged, this.helper, this.maxLines = 1, this.autofocus = false, this.inputFormatters, this.textInputAction, this.onSubmitted, this.obscure = false});
+  const PPField({super.key, this.label, this.controller, this.hint, this.suffix, this.keyboardType, this.onChanged, this.helper, this.maxLines = 1, this.autofocus = false, this.inputFormatters, this.textInputAction, this.onSubmitted, this.obscure = false, this.trailing, this.autofillHints, this.error = false});
   final String? label;
   final TextEditingController? controller;
   final String? hint;
@@ -23,11 +23,14 @@ class PPField extends StatelessWidget {
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onSubmitted;
   final bool obscure;
+  final Widget? trailing; // e.g. a show/hide password button (replaces [suffix])
+  final Iterable<String>? autofillHints;
+  final bool error; // red helper text and border
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c.line, width: 1.5));
+    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: error ? c.red : c.line, width: 1.5));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (label != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(label!, style: PPText.label.copyWith(color: c.ink))),
       TextField(
@@ -37,6 +40,9 @@ class PPField extends StatelessWidget {
         maxLines: maxLines,
         autofocus: autofocus,
         obscureText: obscure,
+        autofillHints: autofillHints,
+        autocorrect: !obscure,
+        enableSuggestions: !obscure,
         inputFormatters: inputFormatters,
         textInputAction: textInputAction,
         onSubmitted: onSubmitted,
@@ -50,10 +56,10 @@ class PPField extends StatelessWidget {
           border: border,
           enabledBorder: border,
           focusedBorder: border.copyWith(borderSide: BorderSide(color: c.ink, width: 1.5)),
-          suffixIcon: suffix == null ? null : Padding(padding: const EdgeInsets.only(right: 14), child: Center(widthFactor: 1, child: Text(suffix!, style: PPText.label.copyWith(color: c.muted)))),
+          suffixIcon: trailing ?? (suffix == null ? null : Padding(padding: const EdgeInsets.only(right: 14), child: Center(widthFactor: 1, child: Text(suffix!, style: PPText.label.copyWith(color: c.muted))))),
         ),
       ),
-      if (helper != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(helper!, style: PPText.caption.copyWith(color: c.muted))),
+      if (helper != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(helper!, style: PPText.caption.copyWith(color: error ? c.redText : c.muted))),
     ]);
   }
 }
@@ -156,7 +162,7 @@ class PPChip extends StatelessWidget {
           if (expand)
             Flexible(child: Text(label, style: PPText.text(15, weight: selected ? 800 : 600, color: fg), overflow: TextOverflow.ellipsis, textAlign: TextAlign.center))
           else
-            Text(label, style: PPText.text(15, weight: selected ? 800 : 600, color: fg), maxLines: 1),
+            Flexible(child: Text(label, style: PPText.text(15, weight: selected ? 800 : 600, color: fg), maxLines: 1, overflow: TextOverflow.ellipsis)),
         ]),
       ),
     );

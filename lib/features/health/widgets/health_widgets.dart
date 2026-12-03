@@ -77,7 +77,7 @@ class HealthPetSwitcher extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(5, 5, 14, 5),
               decoration: BoxDecoration(color: p.id == active ? c.ink : c.surface, borderRadius: BorderRadius.circular(999)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                PetAvatar(spec: p.avatar, size: 34, background: '#EEF2E6', animate: false, label: p.name),
+                PetAvatar(spec: p.avatar, photo: p.photoPath, size: 34, background: '#EEF2E6', animate: false, label: p.name),
                 const SizedBox(width: 8),
                 Text(p.name, style: PPText.text(15, weight: 800, color: p.id == active ? c.onInk : c.ink)),
               ]),

@@ -63,12 +63,8 @@ class NotificationsScreen extends StatelessWidget {
               ],
             ),
           ),
-        PPEnter(
-          index: 4,
-          child: PPSwitchRow(label: 'Community', subtitle: 'Lost pets nearby and replies to you', value: a.notifyCommunity, onChanged: (v) => a.set((x) => x.notifyCommunity = v)),
-        ),
         const SizedBox(height: 4),
-        const FootNote('Reminders are made on this phone. Nothing is sent to a server.'),
+        const FootNote('Reminders pop up on this phone, even when PawPilot is closed. Nothing is sent to a server.'),
       ],
     );
   }
@@ -95,16 +91,12 @@ class AiSettingsScreen extends StatelessWidget {
         PPEnter(
           child: PPAiNote(
             title: 'RUNS ON YOUR PHONE',
-            child: const Text('Everything the AI does happens on this phone. Your questions, photos and pet details are never sent anywhere. It even works offline.'),
+            child: const Text('Everything the AI does happens on this phone. Your questions and pet details are never sent anywhere. It even works offline.'),
           ),
         ),
         PPEnter(
           index: 1,
           child: PPSwitchRow(label: 'AI memory', subtitle: 'Remember facts from chats, like allergies', value: a.aiMemory, onChanged: (v) => a.set((x) => x.aiMemory = v)),
-        ),
-        PPEnter(
-          index: 2,
-          child: PPSwitchRow(label: 'Photo analysis', subtitle: 'Let the AI look at photos you choose', value: a.aiPhotos, onChanged: (v) => a.set((x) => x.aiPhotos = v)),
         ),
         const SizedBox(height: 6),
         PPEnter(
@@ -112,7 +104,7 @@ class AiSettingsScreen extends StatelessWidget {
           child: PPButton('Clear AI history', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 52, onTap: () => _clear(context)),
         ),
         const SizedBox(height: 4),
-        const FootNote('AI guidance is not a diagnosis. If something looks serious, the AI will tell you.'),
+        const FootNote('This is general guidance, not a diagnosis. If something looks serious, the app will tell you.'),
       ],
     );
   }
@@ -210,7 +202,6 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final a = context.app.account;
     return PPSubPage(
       title: 'Privacy and data',
       gap: 12,
@@ -229,18 +220,6 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
               ],
             ),
           ),
-        ),
-        PPEnter(
-          index: 1,
-          child: PPSwitchRow(label: 'Share with family', subtitle: 'People you invite see your pets', value: a.shareWithFamily, onChanged: (v) => a.set((x) => x.shareWithFamily = v)),
-        ),
-        PPEnter(
-          index: 2,
-          child: PPSwitchRow(label: 'Usage stats', subtitle: 'Anonymous counts to improve the app', value: a.analytics, onChanged: (v) => a.set((x) => x.analytics = v)),
-        ),
-        PPEnter(
-          index: 3,
-          child: PPSwitchRow(label: 'Tips and offers', subtitle: 'Occasional pet care tips', value: a.marketing, onChanged: (v) => a.set((x) => x.marketing = v)),
         ),
         const SizedBox(height: 6),
         PPEnter(

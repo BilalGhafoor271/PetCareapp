@@ -17,9 +17,15 @@ class LostDetailScreen extends StatelessWidget {
         l.isLost ? 'LOST ${speciesLabel(l.species).toUpperCase()}: ${l.name}' : 'FOUND ${speciesLabel(l.species).toUpperCase()}: ${l.name}',
         '${l.isLost ? 'Last seen' : 'Found'}: ${l.area}, ${Fmt.ago(l.when)}',
         if (l.desc.isNotEmpty) l.desc,
-        if (l.phone.isNotEmpty) 'Call ${l.by}: ${l.phone}',
+        'Message ${l.mine ? 'me' : l.by} in the PawPilot app',
         'Shared from PawPilot',
       ].join('\n');
+
+  /// Opens the in-app chat with the person who posted.
+  void _message(BuildContext context, LostPet l) {
+    final t = context.appRead.community.threadFor(type: 'lost', peerId: l.id, peerName: l.by, about: l.name);
+    Navigator.pushNamed(context, Routes.thread, arguments: t.id);
+  }
 
   Future<void> _seen(BuildContext context, LostPet l) async {
     final where = TextEditingController();
@@ -40,7 +46,7 @@ class LostDetailScreen extends StatelessWidget {
       ]),
     );
     final text = where.text.trim();
-    where.dispose();
+    disposeAfterSheet([where]);
     if (ok != true || text.isEmpty || !context.mounted) return;
     final app = context.appRead;
     final store = app.community;
@@ -48,6 +54,31 @@ class LostDetailScreen extends StatelessWidget {
     final t = store.threadFor(type: 'lost', peerId: l.id, peerName: l.by, about: l.name);
     store.send(t.id, l.isLost ? 'I think I saw ${l.name}: $text' : 'About the ${speciesLabel(l.species).toLowerCase()} you found: $text');
     toastPP(context, 'Sent. Thank you for helping!');
+  }
+
+  Future<void> _edit(BuildContext context, LostPet l) async {
+    final area = TextEditingController(text: l.area);
+    final desc = TextEditingController(text: l.desc);
+    final ok = await showPPSheet<bool>(
+      context,
+      title: 'Edit details',
+      builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        PPField(label: l.isLost ? 'Last seen where?' : 'Found where?', controller: area),
+        const SizedBox(height: 12),
+        PPField(label: 'Description', controller: desc, maxLines: 3),
+        const SizedBox(height: 16),
+        PPButton('Save', onTap: () => Navigator.pop(ctx, true)),
+      ]),
+    );
+    if (ok == true && context.mounted) {
+      if (area.text.trim().isEmpty) {
+        toastPP(context, 'Please add where');
+      } else {
+        context.appRead.community.updateLost(l.id, area: area.text, desc: desc.text);
+        toastPP(context, 'Saved');
+      }
+    }
+    disposeAfterSheet([area, desc]);
   }
 
   @override
@@ -96,24 +127,34 @@ class LostDetailScreen extends StatelessWidget {
               Text('Posted by ${l.mine ? 'you' : l.by}', style: PPText.caption.copyWith(color: c.muted)),
             ]),
           ),
-        if (!l.mine && l.phone.isNotEmpty && l.open)
-          Row(children: [
-            Expanded(child: PPButton('Call', kind: PPButtonKind.outline, icon: PPIcons.phone, height: 50, onTap: () => callPhone(context, l.phone))),
-            const SizedBox(width: 10),
-            Expanded(
-              child: PPButton('Text', kind: PPButtonKind.outline, icon: PPIcons.msg, height: 50, onTap: () => smsPhone(context, l.phone, 'Hi ${l.by.split(' ').first}, I saw your PawPilot post about ${l.name}. ')),
-            ),
-          ]),
+        if (!l.mine && l.open)
+          PPButton('Message ${l.by.split(' ').first}', kind: PPButtonKind.outline, icon: PPIcons.msg, height: 50, onTap: () => _message(context, l)),
         if (l.open && l.isLost && !l.mine)
           PPCard(
             color: c.soft,
             child: Text('If you spot ${l.name}: stay calm, don\'t chase, and note where and when. Then tap the button below.', style: PPText.text(15, color: c.ink2)),
           ),
-        if (l.mine && l.open)
+        if (l.mine && l.open) ...[
+          PPCard(
+            color: c.skySoft,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Share this post', style: PPText.bodyStrong.copyWith(color: c.ink)),
+              const SizedBox(height: 4),
+              Text('Send it to friends, neighbours and local groups on WhatsApp or Facebook. The more people see it, the better.', style: PPText.text(15, color: c.ink2)),
+              const SizedBox(height: 12),
+              PPButton('Share', icon: PPIcons.share, height: 48, onTap: () => shareText(_shareText(context, l))),
+            ]),
+          ),
           PPCard(
             color: c.amberSoft,
-            child: Text('Tips: walk your area at quiet times, leave a worn T-shirt and water outside, and ask neighbours to check sheds and garages.', style: PPText.text(15, color: c.amberText)),
+            child: Text(
+              l.isLost
+                  ? 'Tips: walk your area at quiet times, leave a worn T-shirt and water outside, and ask neighbours to check sheds and garages.'
+                  : 'Tips: keep the pet safe indoors with water, check the collar for a tag or QR code, and ask neighbours if they know the pet.',
+              style: PPText.text(15, color: c.amberText),
+            ),
           ),
+        ],
         PPSectionHeader(l.isLost ? 'Sightings' : 'Updates'),
         if (l.sightings.isEmpty)
           PPEmpty(l.isLost ? 'No sightings yet. Share the post to reach more people.' : 'No updates yet.')
@@ -131,6 +172,7 @@ class LostDetailScreen extends StatelessWidget {
                 ),
             ]),
           ),
+        if (l.mine && l.open) PPButton('Edit details', kind: PPButtonKind.outline, icon: PPIcons.edit, onTap: () => _edit(context, l)),
         if (l.mine)
           PPButton('Delete post', kind: PPButtonKind.danger, icon: PPIcons.trash, onTap: () async {
             if (await confirmPP(context, title: 'Delete this post?', confirm: 'Delete', danger: true)) {
@@ -165,7 +207,6 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
   final _name = TextEditingController();
   final _area = TextEditingController();
   final _desc = TextEditingController();
-  final _phone = TextEditingController();
   bool _init = false;
 
   @override
@@ -176,12 +217,11 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
     final app = context.appRead;
     _kind = routeArg(context) == 'found' ? 'found' : 'lost';
     _petId = app.pets.active?.id;
-    _phone.text = app.account.phone;
   }
 
   @override
   void dispose() {
-    for (final t in [_name, _area, _desc, _phone]) {
+    for (final t in [_name, _area, _desc]) {
       t.dispose();
     }
     super.dispose();
@@ -198,6 +238,12 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
         : lost
             ? [pet!.breed, if (pet.allergies.isNotEmpty) 'Allergic to ${pet.allergies.toLowerCase()}'].where((s) => s.isNotEmpty).join('. ')
             : '';
+    final existing = lost ? app.community.lostReportFor(pet!.id) : null;
+    if (existing != null) {
+      toastPP(context, 'You already have a post for ${pet!.name}');
+      Navigator.pushReplacementNamed(context, Routes.lostDetail, arguments: existing.id);
+      return;
+    }
     final l = app.community.reportLost(
       kind: _kind!,
       name: lost ? pet!.name : (_name.text.trim().isEmpty ? 'Unknown ${speciesLabel(_species).toLowerCase()}' : _name.text.trim()),
@@ -205,11 +251,11 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
       area: _area.text.trim(),
       desc: desc,
       by: app.account.firstName,
-      phone: _phone.text.trim(),
+      phone: '',
       avatar: lost ? pet!.avatar : AvatarSpec.forSpecies(_species).copyWith(acc: 'none', mood: 'calm'),
       petId: pet?.id,
     );
-    toastPP(context, lost ? 'Alert sent to neighbours nearby' : 'Post shared with neighbours');
+    toastPP(context, 'Post saved. Now share it so people nearby see it.');
     Navigator.pushReplacementNamed(context, Routes.lostDetail, arguments: l.id);
   }
 
@@ -221,7 +267,7 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
     final pets = app.pets.pets;
     return PPSubPage(
       title: lost ? 'Report a lost pet' : 'Report a found pet',
-      bottom: PPButton(lost ? 'Post and alert neighbours' : 'Post found pet', onTap: _submit),
+      bottom: PPButton('Save the post', onTap: _submit),
       children: [
         PPSegmented<String>(options: const [('lost', 'My pet is lost'), ('found', 'I found a pet')], value: _kind!, onChanged: (v) => setState(() => _kind = v)),
         if (lost) ...[
@@ -239,7 +285,7 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: _petId == p.id ? c.ink : c.line, width: _petId == p.id ? 2 : 1)),
                   child: Column(children: [
-                    PetAvatar(spec: p.avatar, size: 60, background: colorHex(c.ground), animate: false, label: p.name),
+                    PetAvatar(spec: p.avatar, photo: p.photoPath, size: 60, background: colorHex(c.ground), animate: false, label: p.name),
                     const SizedBox(height: 6),
                     Text(p.name, style: PPText.text(14, weight: 800, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),
@@ -255,8 +301,8 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
         ],
         PPField(label: lost ? 'Last seen where?' : 'Found where?', controller: _area, hint: 'e.g. Maple Street park, near the gate'),
         PPField(label: 'Description', controller: _desc, maxLines: 4, hint: lost ? 'Colour, collar, how they act with strangers' : 'Colour, collar, where they are now'),
-        PPField(label: 'Your phone', controller: _phone, keyboardType: TextInputType.phone, helper: 'Shown on the post so people can call you.'),
-        if (lost) PPCard(color: c.leafSoft, child: Text('Your pet\'s QR tag also switches to "lost", so anyone who scans it sees a lost banner and can call you.', style: PPText.text(15, color: c.leaf))),
+        PPCard(color: c.soft, child: Text('People reply to you in PawPilot messages. Your phone number is never shown.', style: PPText.text(15, color: c.ink2))),
+        if (lost) PPCard(color: c.leafSoft, child: Text('Your pet\'s QR tag also switches to "lost", so anyone who scans it sees a lost banner and can message you.', style: PPText.text(15, color: c.leaf))),
       ],
     );
   }

@@ -20,14 +20,12 @@ class _SearchScreenState extends State<SearchScreen> {
   String _query = '';
 
   static final List<_ScreenLink> _screens = [
-    ('Symptom check', 'sick ill symptoms vomit diarrhea check ai', Routes.symptomCheck, PPIcons.spark),
-    ("Where's the problem?", 'body map pain where hurt', Routes.bodyMap, PPIcons.spark),
+    ('Symptom check', 'sick ill symptoms vomit diarrhea check ai', Routes.symptomCheck, PPIcons.pulse),
+    ("Where's the problem?", 'body map pain where hurt', Routes.bodyMap, PPIcons.paw),
     ('First aid', 'first aid emergency help', Routes.firstAid, PPIcons.aid),
     ('Emergency (SOS)', 'sos emergency urgent poison helpline', Routes.sos, PPIcons.alarm),
     ('Can my pet eat this?', 'food safe toxic eat chocolate grapes', Routes.food, PPIcons.food),
-    ('Photo check', 'photo picture skin eye camera', Routes.photoScan, PPIcons.camera),
-    ('Care plan', 'care plan routine', Routes.carePlan, PPIcons.plan),
-    ('Past AI checks', 'ai history checks', Routes.aiHistory, PPIcons.history),
+    ('Past checks', 'ai history checks', Routes.aiHistory, PPIcons.history),
     ('Ask PawPilot AI', 'chat ask question ai', Routes.chat, PPIcons.msg),
     ('Reminders', 'reminders due vaccine medicine', Routes.reminders, PPIcons.bell),
     ('Weight', 'weight scale kg lb', Routes.weight, PPIcons.pulse),
@@ -36,19 +34,16 @@ class _SearchScreenState extends State<SearchScreen> {
     ('Add a medicine', 'medicine pill meds', Routes.medicine, PPIcons.pill),
     ('Add a vaccine', 'vaccine shot booster rabies', Routes.vaccine, PPIcons.shot),
     ('Add an expense', 'expense cost money bill spend', Routes.expense, PPIcons.receipt),
-    ('Emergency fund', 'fund savings emergency money', Routes.fund, PPIcons.shield),
+    ('Emergency savings', 'fund savings emergency money', Routes.fund, PPIcons.shield),
     ('Budget', 'budget monthly money', Routes.budget, PPIcons.card),
     ('Messages', 'messages chat inbox', Routes.messages, PPIcons.msg),
-    ('Pet sitters', 'sitter walker boarding', Routes.sitters, PPIcons.walk),
     ('Notifications', 'notifications inbox alerts', Routes.inbox, PPIcons.bell),
     ('Settings', 'settings profile account', Routes.settings, PPIcons.gear),
-    ('Family sharing', 'family share invite', Routes.family, PPIcons.users),
+    ('Family and helpers', 'family helpers share partner sitter', Routes.family, PPIcons.users),
     ('Reminder settings', 'notifications reminders time', Routes.notifications, PPIcons.bell),
-    ('AI settings', 'ai memory photos privacy', Routes.aiSettings, PPIcons.spark),
+    ('AI settings', 'ai memory photos privacy', Routes.aiSettings, PPIcons.msg),
     ('Units and region', 'region currency country units kg lb', Routes.region, PPIcons.globe),
     ('Privacy and data', 'privacy export delete data', Routes.privacy, PPIcons.lock),
-    ('PawPilot Plus', 'plus subscription premium', Routes.plus, PPIcons.star),
-    ('Payments', 'payments cards receipts', Routes.payments, PPIcons.card),
   ];
 
   @override
@@ -100,7 +95,7 @@ class _SearchScreenState extends State<SearchScreen> {
           for (final (i, p) in pets.indexed)
             PPListRow(
               divider: i > 0,
-              leading: PetAvatar(spec: p.avatar, size: 40, animate: false, label: p.name),
+              leading: PetAvatar(spec: p.avatar, photo: p.photoPath, size: 40, animate: false, label: p.name),
               title: p.name,
               subtitle: [if (p.breed.isNotEmpty) p.breed else p.speciesLabel, if (p.ageLabel.isNotEmpty) p.ageLabel].join(' · '),
               chevron: true,

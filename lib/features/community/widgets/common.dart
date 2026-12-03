@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/avatar/avatar_spec.dart';
 import '../../../core/avatar/pet_avatar.dart';
@@ -38,7 +37,7 @@ class OtherPetAvatar extends StatelessWidget {
       PetAvatar(spec: spec, size: size, background: colorHex(background ?? context.pp.ground), animate: size >= 100 ? null : false, label: label);
 }
 
-/// Letter avatar for people (sitters, rescues).
+/// Letter avatar for people (rescues, neighbours).
 class PersonAvatar extends StatelessWidget {
   const PersonAvatar(this.initials, {super.key, required this.color, this.size = 44});
   final String initials;
@@ -116,42 +115,8 @@ Widget lostBadge(BuildContext context, LostPet l) {
   return l.isLost ? PPBadge('LOST', background: c.redSoft, color: c.redText, height: 22) : PPBadge('FOUND', background: c.leafSoft, color: c.leaf, height: 22);
 }
 
-/// A "photo" from a sitter: the pet's avatar on a soft scene.
-class PetPhoto extends StatelessWidget {
-  const PetPhoto({super.key, required this.spec, this.height = 150, this.mood, this.scene = 0});
-  final AvatarSpec spec;
-  final double height;
-  final String? mood;
-  final int scene;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    final bg = [c.tanSoft, c.skySoft, c.leafSoft, c.amberSoft][scene % 4];
-    return Container(
-      height: height,
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18)),
-      child: Stack(children: [
-        Positioned(left: -20, bottom: -30, child: Container(width: 120, height: 80, decoration: BoxDecoration(color: c.surface.withValues(alpha: .35), borderRadius: BorderRadius.circular(60)))),
-        Positioned(right: 18, top: 14, child: Container(width: 28, height: 28, decoration: BoxDecoration(color: c.surface.withValues(alpha: .55), shape: BoxShape.circle))),
-        Center(child: PetAvatar(spec: spec, size: height * .78, background: null, mood: mood, animate: false, label: 'Photo from the sitter')),
-      ]),
-    );
-  }
-}
 
-// ------------------------------------------------------------------ phone, SMS, share
-
-String _digits(String phone) => phone.replaceAll(RegExp(r'[^\d+]'), '');
-
-Future<void> callPhone(BuildContext context, String phone) async {
-  final ok = await launchUrl(Uri(scheme: 'tel', path: _digits(phone)));
-  if (!ok && context.mounted) toastPP(context, 'Calling isn\'t available on this device');
-}
-
-Future<void> smsPhone(BuildContext context, String phone, String body) async {
-  final ok = await launchUrl(Uri(scheme: 'sms', path: _digits(phone), queryParameters: {'body': body}));
-  if (!ok && context.mounted) toastPP(context, 'Texting isn\'t available on this device');
-}
+// ------------------------------------------------------------------ share
 
 Future<void> shareText(String text, {String? subject}) => SharePlus.instance.share(ShareParams(text: text, subject: subject));
 
@@ -188,5 +153,26 @@ Future<void> showReportSheet(BuildContext context, {required String kind, requir
     store.report(kind: kind, ref: ref, why: why!, note: note.text);
     if (context.mounted) toastPP(context, 'Thanks. Our team will take a look.');
   }
-  note.dispose();
+  disposeAfterSheet([note]);
+}
+
+/// Tells people plainly that the community is sample data (there is no server).
+class SampleNote extends StatelessWidget {
+  const SampleNote({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(color: c.amberSoft, borderRadius: BorderRadius.circular(14)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        PPIcon(PPIcons.warn, size: 16, color: c.amberText),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text('Sample community: other people\'s posts and pets are examples. Your posts and messages are saved on this phone only and are not sent to anyone.',
+              style: PPText.text(13, weight: 600, color: c.amberText)),
+        ),
+      ]),
+    );
+  }
 }

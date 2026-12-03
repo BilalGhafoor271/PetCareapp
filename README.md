@@ -3,12 +3,14 @@
 A pet-care app for Android and iOS, built with Flutter. It works fully offline: the symptom checker runs on the phone, with no cloud APIs and no API keys.
 
 - **Home:** your pet's avatar, wellness score, daily care, streak and diary
-- **Health:** daily check-in, weight, medicines, vaccines, documents and reminders
+- **Health:** daily check-in (with who logged it), weight, medicines, vaccines, documents and reminders, with phone notifications scheduled on the device
 - **Money:** spending by month and category, budget and emergency fund
-- **Community:** rooms, lost & found, adoption, pet sitters and a QR pet tag (demo data)
-- **AI (on device):** symptom check, body map, first-aid guides, food safety checker, care plan and chat
+- **Community:** lost & found (post, share, edit, mark reunited), adoption, breeding partners, chat rooms and a QR pet tag (other people's posts are labelled sample data)
+- **AI (on device):** symptom check, body map, first-aid guides, food safety checker and chat
 
-Health content is first aid first: home care steps and generic medicine names, never doses.
+Health content is first aid first: home care steps and generic medicine names, never doses. Food advice respects the pet's allergies.
+
+Accounts live only on the phone (password stored as a salted hash). Each account gets a recovery code at sign-up for a forgotten password.
 
 ## The on-device model
 
@@ -32,7 +34,7 @@ flutter test                    # engine, offline AI and every-screen smoke test
 flutter run                     # on a connected phone, emulator or simulator
 ```
 
-Tap **Try the demo account** on the welcome screen to explore with sample pets.
+Tap **Try the demo account** on the log-in screen to explore with sample pets.
 
 ## Build
 

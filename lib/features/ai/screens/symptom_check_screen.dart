@@ -23,6 +23,7 @@ class _SymptomCheckScreenState extends State<SymptomCheckScreen> {
   final Set<String> _chips = {};
   final Set<String> _serious = {};
   String _dur = 'Today';
+  bool _allSigns = false;
   Timer? _debounce;
   List<ScoredCondition> _live = const [];
   List<String> _hints = const [];
@@ -97,10 +98,12 @@ class _SymptomCheckScreenState extends State<SymptomCheckScreen> {
     final species = pet?.species ?? 'dog';
     final signs = SymptomEngine.instance.emergencySignsFor(species);
     final ready = _ctl.text.trim().isNotEmpty || _chips.isNotEmpty || _serious.isNotEmpty;
+    final related = relatedSigns('${_ctl.text} ${_chips.join(' ')}', signs);
+    final shown = _allSigns ? signs : [...related, ...signs.where((x) => _serious.contains(x) && !related.contains(x))];
 
     return PPSubPage(
       title: 'Symptom check',
-      subtitle: 'About $name · AI',
+      subtitle: 'About $name',
       bottom: PPButton('Check urgency', trailingIcon: PPIcons.arrow, onTap: ready ? _run : null),
       children: [
         Text('What do you see?', style: PPText.display(28, height: 32, spacing: -.6, color: c.ink)),
@@ -117,7 +120,7 @@ class _SymptomCheckScreenState extends State<SymptomCheckScreen> {
           PPCard(
             color: c.skySoft,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const AiLabel('AI · could be'),
+              const AiLabel('Could be'),
               const SizedBox(height: 4),
               for (final s in _live)
                 PPListRow(
@@ -162,19 +165,34 @@ class _SymptomCheckScreenState extends State<SymptomCheckScreen> {
             onChanged: (v) => setState(() => _dur = v),
           ),
         ]),
-        PPCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Any of these serious signs?', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
-            const SizedBox(height: 4),
-            Text('Most checks have none. Tick only what you see.', style: PPText.caption.copyWith(color: c.muted)),
-            const SizedBox(height: 10),
-            for (final s in signs)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _CheckRow(label: s, value: _serious.contains(s), onChanged: (v) => setState(() => v ? _serious.add(s) : _serious.remove(s))),
+        if (ready) ...[
+          if (shown.isNotEmpty)
+            PPCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Also seeing any of these?', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
+                const SizedBox(height: 4),
+                Text('These can be serious with what you picked. Tick only if you see it.', style: PPText.caption.copyWith(color: c.muted)),
+                const SizedBox(height: 10),
+                for (final s in shown)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _CheckRow(label: s, value: _serious.contains(s), onChanged: (v) => setState(() => v ? _serious.add(s) : _serious.remove(s))),
+                  ),
+              ]),
+            ),
+          if (!_allSigns && shown.length < signs.length)
+            Center(
+              child: PPTap(
+                onTap: () => setState(() => _allSigns = true),
+                semanticLabel: 'See all emergency signs',
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(shown.isEmpty ? 'Something serious? See emergency signs' : 'See all emergency signs',
+                      style: PPText.label.copyWith(color: c.redText, decoration: TextDecoration.underline, decorationColor: c.redText)),
+                ),
               ),
-          ]),
-        ),
+            ),
+        ],
         if (_serious.isNotEmpty)
           PPCard(
             color: c.redSoft,
@@ -218,4 +236,32 @@ class _CheckRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Serious signs that go with what the owner typed or tapped (at most 4), so the list fits the problem.
+/// Each rule: words in the symptoms → start of the emergency-sign labels to show.
+const _signRules = <(String, List<String>)>[
+  (r'vomit|throw|threw|retch|diarr|poo|stool|belly|tummy|bloat|not eating|appetite|drool', ['Ate something toxic', 'Swollen hard belly', 'Swallowed an object', 'Not eating or pooping']),
+  (r'breath|cough|wheez|gag|chok|pant', ['Struggling to breathe', 'Pale, white', 'Swallowed an object']),
+  (r'tired|letharg|weak|wobbl|tremb|shiver', ['Collapsed', 'Pale, white', 'Seizure']),
+  (r'seiz|fit\b|twitch', ['Seizure', 'Collapsed']),
+  (r'limp|\bleg|walk|stiff|jump|swollen toe', ["Can't walk", 'Fall, car accident', 'Heavy bleeding']),
+  (r'\bcut|wound|bleed|blood|bite|bitten|fight|broken nail', ['Heavy bleeding', 'Fall, car accident', 'Caught by']),
+  (r'\beyes?\b|squint|cloudy|blind', ['Eye injury']),
+  (r'pee|urin|strain|litter', ["Straining but can't pee"]),
+  (r'\bhot\b|heat|\bsun\b|\bcar\b', ['Overheated']),
+  (r'\bate\b|eaten|swallow|chew|poison|toxic', ['Ate something toxic', 'Swallowed an object']),
+];
+
+List<String> relatedSigns(String text, List<String> signs) {
+  final t = text.toLowerCase();
+  final out = <String>[];
+  for (final (re, starts) in _signRules) {
+    if (!RegExp(re).hasMatch(t)) continue;
+    for (final st in starts) {
+      final hit = signs.where((x) => x.startsWith(st)).firstOrNull;
+      if (hit != null && !out.contains(hit)) out.add(hit);
+    }
+  }
+  return out.take(4).toList();
 }
