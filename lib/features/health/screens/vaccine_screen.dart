@@ -69,7 +69,7 @@ class _VaccineScreenState extends State<VaccineScreen> {
     final c = context.pp;
     final pet = healthPet(context);
     final ex = _existing;
-    final options = HealthContent.vaccinesFor(pet?.species ?? 'dog');
+    final options = HealthContent.vaccinesFor(pet?.species ?? 'dog').map(plainVaccine).toList();
     return PPSubPage(
       title: ex == null ? 'Add vaccine' : ex.name,
       subtitle: pet == null ? null : 'For ${pet.name}',
@@ -140,3 +140,17 @@ class _VaccineScreenState extends State<VaccineScreen> {
     );
   }
 }
+
+/// Everyday names for vaccines, with the medical name in brackets so it still matches the paper record.
+String plainVaccine(String name) => const {
+      'DHPP booster': 'Main yearly shot (DHPP)',
+      'Bordetella': 'Kennel cough (Bordetella)',
+      'Leptospirosis': 'Dirty-water disease (Lepto)',
+      'Lyme': 'Tick disease (Lyme)',
+      'FVRCP': 'Cat flu shot (FVRCP)',
+      'FeLV': 'Cat leukaemia (FeLV)',
+      'RHDV1 & RHDV2': 'Rabbit virus (RHDV)',
+      'Myxomatosis': 'Myxo (rabbit virus)',
+      'Canine distemper': 'Distemper',
+    }[name] ??
+    name;

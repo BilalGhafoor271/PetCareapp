@@ -11,7 +11,8 @@ import 'health_store.dart';
 import 'widgets/check_in_sheet.dart';
 import 'widgets/health_widgets.dart';
 
-/// Health tab: Today (check-in, care, weight, wellness, medicines, reminders) and Records (vaccines, documents).
+/// Health tab. Today: how is your pet (one tap), quick log (Fed, Walk, Poop...), daily routine, medicines, coming up.
+/// Records: weight, vaccines, documents and check-in history.
 class HealthTab extends StatefulWidget {
   const HealthTab({super.key});
   @override
@@ -37,18 +38,18 @@ class _HealthTabState extends State<HealthTab> {
       children: [
         if (app.pets.pets.length > 1) const HealthPetSwitcher(),
         PPSegmented<String>(options: const [('today', 'Today'), ('rec', 'Records')], value: _seg, onChanged: (v) => setState(() => _seg = v)),
+        // Today: what to do now. Records: history and papers.
         if (today) ...[
-          e(_CheckInCard(key: ValueKey('ci_${pet.id}'), pet: pet)),
+          e(_FeelCard(pet: pet)),
+          e(_QuickLogCard(pet: pet)),
           e(_CareCard(pet: pet)),
-          e(_WeightCard(pet: pet)),
-          e(_WellnessCard(pet: pet)),
           e(_MedicinesCard(pet: pet)),
           e(_RemindersCard(pet: pet)),
-          e(_LogLink(pet: pet)),
         ] else ...[
+          e(_WeightCard(pet: pet)),
           e(_VaccinesCard(pet: pet)),
           e(_DocumentsCard(pet: pet)),
-          e(_RemindersCard(pet: pet, limit: 5)),
+          e(_LogLink(pet: pet)),
         ],
       ],
     );
@@ -79,94 +80,265 @@ class _HealthTabState extends State<HealthTab> {
   }
 }
 
-// ----------------------------------------------------------------------------- check-in
+// ----------------------------------------------------------------------------- how is your pet (one tap)
 
-class _CheckInCard extends StatefulWidget {
-  const _CheckInCard({super.key, required this.pet});
+/// "How is Milo today?" in one tap: Good / Not great / Unwell. If something is off,
+/// tap what you notice; every tap is saved straight away.
+class _FeelCard extends StatelessWidget {
+  const _FeelCard({required this.pet});
   final Pet pet;
-  @override
-  State<_CheckInCard> createState() => _CheckInCardState();
-}
 
-class _CheckInCardState extends State<_CheckInCard> {
-  DailyLog? _draft;
+  static const _notice = ['Not eating', 'Eating less', 'Low energy', 'Vomited', 'Diarrhea', 'Drinking more', 'Itching', 'Limping', 'Coughing', 'Sneezing'];
 
-  DailyLog _d(HealthStore h) => _draft ??= draftLog(h, widget.pet.id, DateTime.now());
+  static bool _isOn(DailyLog d, String k) => switch (k) {
+        'Not eating' => d.appetite == 0,
+        'Eating less' => d.appetite == 1,
+        'Low energy' => d.energy != null && d.energy! <= 1,
+        'Vomited' => d.vomit > 0,
+        'Diarrhea' => d.stool == 'diarrhea',
+        'Drinking more' => d.water == 'high',
+        _ => d.symptoms.contains(k),
+      };
 
-  void _save(BuildContext context) {
+  static void _toggle(DailyLog d, String k) {
+    final on = _isOn(d, k);
+    switch (k) {
+      case 'Not eating':
+        d.appetite = on ? null : 0;
+      case 'Eating less':
+        d.appetite = on ? null : 1;
+      case 'Low energy':
+        d.energy = on ? null : 0;
+      case 'Vomited':
+        d.vomit = on ? 0 : 1;
+      case 'Diarrhea':
+        d.stool = on ? null : 'diarrhea';
+      case 'Drinking more':
+        d.water = on ? null : 'high';
+      default:
+        on ? d.symptoms.remove(k) : d.symptoms.add(k);
+    }
+  }
+
+  void _save(BuildContext context, void Function(DailyLog d) change) {
     final app = context.appRead;
-    final d = _d(app.health)..by = app.account.firstName;
+    final d = draftLog(app.health, pet.id, DateTime.now());
+    change(d);
+    d.by = app.account.logger;
     app.health.saveLog(d);
-    setState(() => _draft = d.copy());
-    toastPP(context, 'Check-in saved');
+  }
+
+  void _setFeel(BuildContext context, String f) {
+    _save(context, (d) {
+      d.feel = f;
+      if (f == 'good') {
+        // all fine: clear the problems picked earlier today
+        d
+          ..appetite = 2
+          ..energy = 2
+          ..mood = d.mood == 'anxious' || d.mood == 'restless' ? 'happy' : (d.mood ?? 'happy')
+          ..vomit = 0
+          ..stool = d.stool == 'diarrhea' ? null : d.stool
+          ..water = null;
+        d.symptoms.clear();
+      }
+    });
+    if (f == 'good') toastPP(context, 'Great! Saved for today.');
+  }
+
+  void _checkSymptoms(BuildContext context, DailyLog d) {
+    const map = {'Not eating': 'Not eating', 'Vomited': 'Vomiting', 'Diarrhea': 'Diarrhea', 'Low energy': 'Lethargic / weak', 'Drinking more': 'Drinking a lot more', 'Itching': 'Itching / scratching', 'Limping': 'Limping', 'Coughing': 'Coughing', 'Sneezing': 'Sneezing'};
+    final chips = [for (final k in _notice) if (_isOn(d, k) && map[k] != null) map[k]!];
+    Navigator.pushNamed(context, Routes.symptomCheck, arguments: chips.isEmpty ? null : chips);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     final h = context.app.health;
-    final saved = h.todayLog(widget.pet.id);
-    final d = _d(h);
-    final flags = saved?.flags ?? const <String>[];
-    final serious = flags.where((f) => RegExp(r'Not eating|Diarrhea|Vomited|Low energy').hasMatch(f)).length;
+    final saved = h.todayLog(pet.id);
+    final feel = saved?.feel ?? (saved == null ? null : (saved.flags.isEmpty ? 'good' : 'meh'));
+    final d = saved ?? draftLog(h, pet.id, DateTime.now());
+    final he = pet.sex == 'f' ? 'she' : 'he';
     return PPCard(
       radius: 24,
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          PetAvatar(spec: widget.pet.avatar, size: 48, background: '#EEF2E6', mood: 'calm', animate: false, label: widget.pet.name),
+          PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 48, background: '#EEF2E6', mood: feel == 'sick' ? 'sleepy' : 'calm', animate: false, label: pet.name),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('How is ${widget.pet.name} today?', style: PPText.section.copyWith(color: c.ink)),
-              Text(saved == null ? 'Takes 20 seconds. Tap what fits.' : 'Saved${saved.by == null ? '' : ' by ${saved.by}'} · tap to change', style: PPText.caption.copyWith(color: c.muted)),
+              Text('How is ${pet.name} today?', style: PPText.section.copyWith(color: c.ink)),
+              Text(saved == null ? 'One tap is enough.' : 'Saved${saved.by == null ? '' : ' by ${saved.by}'} · tap to change', style: PPText.caption.copyWith(color: c.muted)),
             ]),
           ),
-          if (saved != null) PPIcon(PPIcons.check, size: 20, color: c.leaf),
         ]),
-        const SizedBox(height: 16),
-        CheckInRow(label: 'Appetite', options: HealthContent.appetite, selected: d.appetite, onPick: (i) => setState(() => d.appetite = d.appetite == i ? null : i)),
-        CheckInRow(label: 'Energy', options: HealthContent.energy, selected: d.energy, onPick: (i) => setState(() => d.energy = d.energy == i ? null : i)),
-        MoodPicker(selected: d.mood, onPick: (k) => setState(() => d.mood = d.mood == k ? null : k)),
-        if (flags.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: c.amberSoft, borderRadius: BorderRadius.circular(14)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Worth watching: ${flags.join(' · ')}', style: PPText.text(14, weight: 700, color: c.amberText)),
-                if (serious >= 2) ...[
-                  const SizedBox(height: 8),
-                  PPPillButton('Run a symptom check', icon: PPIcons.sparks, background: c.skySoft, color: c.skyText, onTap: () => openSymptomCheck(context, saved!)),
-                ],
-              ]),
-            ),
-          ),
+        if (context.app.account.helpers.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _WhoRow(),
+        ],
+        const SizedBox(height: 14),
         Row(children: [
-          Expanded(
-            child: PPTap(
-              semanticLabel: 'More details',
-              onTap: () async {
-                final ok = await showCheckInSheet(context, d, petName: widget.pet.name);
-                if (mounted) setState(() => _draft = ok ? null : _draft);
-              },
-              child: Container(
-                height: 48,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: c.isDark ? c.line : const Color(0xFFC3CDB7), width: 1.5)),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  PPIcon(PPIcons.edit, size: 18, color: c.ink2),
-                  const SizedBox(width: 8),
-                  Flexible(child: Text('More details', style: PPText.text(15, weight: 700, color: c.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                ]),
+          for (final (k, emoji, label, bg, fg) in [
+            ('good', '😊', 'Good', c.leafSoft, c.leaf),
+            ('meh', '😐', 'Not great', c.amberSoft, c.amberText),
+            ('sick', '🤒', 'Unwell', c.redSoft, c.redText),
+          ]) ...[
+            if (k != 'good') const SizedBox(width: 8),
+            Expanded(
+              child: PPTap(
+                onTap: () => _setFeel(context, k),
+                selected: feel == k,
+                semanticLabel: label,
+                child: AnimatedContainer(
+                  duration: PPMotion.select,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    color: feel == k ? bg : c.soft,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: feel == k ? fg : Colors.transparent, width: 2),
+                  ),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text(emoji, style: const TextStyle(fontSize: 28)),
+                    const SizedBox(height: 4),
+                    Text(label, style: PPText.text(14, weight: 800, color: feel == k ? fg : c.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: PPButton(saved == null ? 'Save check-in' : 'Update', height: 48, radius: 14, fontSize: 16, onTap: () => _save(context))),
+          ],
         ]),
+        if (feel == 'meh' || feel == 'sick') ...[
+          const SizedBox(height: 16),
+          Text('What do you notice?', style: PPText.label.copyWith(color: c.ink)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final k in _notice)
+              PPChip(k, expand: false, height: 38, showCheck: true, selected: _isOn(d, k), onTap: () => _save(context, (x) => _toggle(x, k))),
+          ]),
+          const SizedBox(height: 14),
+          PPButton('Check what it could be', icon: PPIcons.pulse, height: 48, kind: PPButtonKind.ai, onTap: () => _checkSymptoms(context, d)),
+          if (feel == 'sick') ...[
+            const SizedBox(height: 8),
+            Text('If $he is struggling to breathe, collapsed or bleeding a lot, use SOS now.', style: PPText.caption.copyWith(color: c.redText)),
+          ],
+        ],
+        const SizedBox(height: 6),
+        Center(
+          child: PPTap(
+            onTap: () => showCheckInSheet(context, draftLog(h, pet.id, DateTime.now()), petName: pet.name),
+            semanticLabel: 'Add more details',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+              child: Text('Add more details (water, poop, note)', style: PPText.label.copyWith(color: c.ink2, decoration: TextDecoration.underline, decorationColor: c.line)),
+            ),
+          ),
+        ),
       ]),
     );
+  }
+}
+
+// ----------------------------------------------------------------------------- quick log
+
+/// Big one-tap buttons for everyday things (Fed, Walk, Poop...), each showing when it last happened,
+/// and today's timeline. Logging also ticks the matching task in Daily routine.
+class _QuickLogCard extends StatelessWidget {
+  const _QuickLogCard({required this.pet});
+  final Pet pet;
+
+  static String icon(String kind) => switch (kind) {
+        'food' => PPIcons.food,
+        'walk' => PPIcons.walk,
+        'water' => PPIcons.water,
+        'poop' => PPIcons.poop,
+        'pee' => PPIcons.pee,
+        'treat' => PPIcons.treat,
+        'play' => PPIcons.paw,
+        _ => PPIcons.heart,
+      };
+
+  void _log(BuildContext context, String kind) {
+    final app = context.appRead;
+    final e = app.health.logEvent(pet.id, kind, by: app.account.logger);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${quickLogLabel(kind)} · ${Fmt.time(e.at)}'),
+        duration: const Duration(seconds: 3),
+        action: SnackBarAction(label: 'Undo', onPressed: () => app.health.removeEvent(e.id)),
+      ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final h = context.app.health;
+    final today = h.eventsOn(pet.id, DateTime.now());
+    final palette = [(c.tanSoft, c.tanText), (c.leafSoft, c.leaf), (c.skySoft, c.skyText), (c.amberSoft, c.amberText)];
+    return PPCard(
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const CardTitle('Quick log'),
+        Text('Tap when it happens.', style: PPText.caption.copyWith(color: c.muted)),
+        const SizedBox(height: 12),
+        LayoutBuilder(builder: (context, box) {
+          final w = (box.maxWidth - 3 * 8) / 4;
+          return Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (i, (kind, label, _, _)) in kQuickLogs.indexed)
+              SizedBox(
+                width: w,
+                child: PPTap(
+                  onTap: () => _log(context, kind),
+                  semanticLabel: 'Log $label',
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                    decoration: BoxDecoration(color: palette[i % 4].$1, borderRadius: BorderRadius.circular(16)),
+                    child: Column(children: [
+                      PPIcon(icon(kind), size: 26, color: palette[i % 4].$2),
+                      const SizedBox(height: 6),
+                      Text(label, style: PPText.text(14, weight: 800, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(_last(h.lastEvent(pet.id, kind)), style: PPText.text(11, weight: 600, color: c.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ]),
+                  ),
+                ),
+              ),
+          ]);
+        }),
+        const SizedBox(height: 14),
+        Text('Today', style: PPText.label.copyWith(color: c.ink)),
+        if (today.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Text('Nothing logged yet today.', style: PPText.text(14, color: c.muted)),
+          )
+        else
+          for (final (i, e) in today.indexed)
+            PPListRow(
+              divider: i > 0,
+              minHeight: 48,
+              leading: PPIcon(icon(e.kind), size: 20, color: c.ink2),
+              title: quickLogLabel(e.kind),
+              titleStyle: PPText.text(15, weight: 700, color: c.ink),
+              subtitle: '${Fmt.time(e.at)}${e.by == null ? '' : ' · ${e.by}'}',
+              trailing: PPIconButton(PPIcons.close, label: 'Remove', background: Colors.transparent, color: c.muted, onTap: () => context.appRead.health.removeEvent(e.id)),
+            ),
+      ]),
+    );
+  }
+
+  static String _last(CareEvent? e) {
+    if (e == null) return 'Not yet';
+    final now = DateTime.now();
+    final m = now.difference(e.at).inMinutes;
+    if (m < 1) return 'Just now';
+    if (m < 60) return '$m min ago';
+    if (m < 60 * 12) return '${m ~/ 60} h ago';
+    if (e.at.day == now.day && e.at.month == now.month) return Fmt.time(e.at);
+    final days = DateTime(now.year, now.month, now.day).difference(DateTime(e.at.year, e.at.month, e.at.day)).inDays;
+    return days == 1 ? 'Yesterday' : '$days days ago';
   }
 }
 
@@ -186,7 +358,7 @@ class _CareCard extends StatelessWidget {
       radius: 24,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        CardTitle("Today's care", action: 'Edit', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
+        CardTitle('Daily routine', action: 'Edit', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
         Row(children: [
           Expanded(child: Text('$done of ${tasks.length} done', style: PPText.caption.copyWith(color: done == tasks.length && tasks.isNotEmpty ? c.leaf : c.muted))),
           if (streak > 0) PPBadge.ok(context, '$streak-day streak'),
@@ -260,47 +432,6 @@ class _WeightCard extends StatelessWidget {
   }
 }
 
-// ----------------------------------------------------------------------------- wellness
-
-class _WellnessCard extends StatelessWidget {
-  const _WellnessCard({required this.pet});
-  final Pet pet;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    final h = context.app.health;
-    final parts = h.wellnessParts(pet.id);
-    final score = h.wellness(pet.id);
-    return PPCard(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Wellness score', style: PPText.section.copyWith(color: c.ink)),
-              const SizedBox(height: 4),
-              Text(score >= 75 ? 'Doing well this week.' : score >= 55 ? 'A few things to watch.' : 'Keep a close eye this week.', style: PPText.caption.copyWith(color: c.muted)),
-            ]),
-          ),
-          WellnessRing(score: score, size: 72),
-        ]),
-        const SizedBox(height: 12),
-        for (final e in parts.entries)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(children: [
-              SizedBox(width: 76, child: Text(e.key, style: PPText.text(14, weight: 700, color: c.ink))),
-              Expanded(child: PPProgressBar(value: e.value / 100, color: c.leaf, height: 8)),
-              SizedBox(width: 36, child: Text('${e.value}', textAlign: TextAlign.right, style: PPText.text(14, weight: 800, color: c.ink))),
-            ]),
-          ),
-        Text('Built from your check-ins, weight and care tasks. Not a medical score.', style: PPText.caption.copyWith(color: c.muted)),
-      ]),
-    );
-  }
-}
-
 // ----------------------------------------------------------------------------- medicines
 
 class _MedicinesCard extends StatelessWidget {
@@ -361,9 +492,9 @@ class _MedicinesCard extends StatelessWidget {
 // ----------------------------------------------------------------------------- reminders
 
 class _RemindersCard extends StatelessWidget {
-  const _RemindersCard({required this.pet, this.limit = 3});
+  const _RemindersCard({required this.pet});
   final Pet pet;
-  final int limit;
+  static const limit = 3;
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
@@ -491,5 +622,31 @@ class DocThumb extends StatelessWidget {
       decoration: BoxDecoration(color: c.soft, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.line)),
       child: Text(label, style: PPText.text(9, weight: 800, color: c.muted)),
     );
+  }
+}
+
+/// "Who is logging?": the owner or one of the family helpers (Settings › Family and helpers).
+class _WhoRow extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final a = context.app.account;
+    final names = [a.firstName, ...a.helpers];
+    return Row(children: [
+      Text('Logging as', style: PPText.caption.copyWith(color: c.muted)),
+      const SizedBox(width: 8),
+      Expanded(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final n in names)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: PPChip(n, height: 32, expand: false, selected: a.logger == n, onTap: () => a.set((x) => x.loggedBy = n == a.firstName ? '' : n)),
+              ),
+          ]),
+        ),
+      ),
+    ]);
   }
 }

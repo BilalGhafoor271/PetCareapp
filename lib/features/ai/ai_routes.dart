@@ -2,13 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/routes.dart';
 import 'screens/body_map_screen.dart';
-import 'screens/care_plan_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/condition_screen.dart';
 import 'screens/first_aid_screens.dart';
 import 'screens/food_screen.dart';
 import 'screens/history_screen.dart';
-import 'screens/photo_scan_screen.dart';
 import 'screens/symptom_check_screen.dart';
 import 'screens/triage_screen.dart';
 
@@ -23,7 +21,5 @@ final Map<String, WidgetBuilder> aiRoutes = {
   Routes.guide: (_) => const GuideScreen(),
   Routes.sos: (_) => const SosScreen(),
   Routes.food: (_) => const FoodScreen(),
-  Routes.photoScan: (_) => const PhotoScanScreen(),
-  Routes.carePlan: (_) => const CarePlanScreen(),
   Routes.aiHistory: (_) => const AiHistoryScreen(),
 };

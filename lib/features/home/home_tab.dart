@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/avatar/pet_avatar.dart';
+import '../../core/avatar/pet_photo.dart';
 import '../../core/format.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
@@ -13,7 +14,7 @@ import '../../shell/main_shell.dart';
 import 'home_scene.dart';
 
 /// Home: the pet's hero (animated avatar + wellness ring, tap to pet), today's care,
-/// streak, AI diary, walk tip, AI noticed, coming up, money this month and quick help.
+/// coming up, quick help, streak and diary.
 class HomeTab extends StatefulWidget {
   const HomeTab({super.key});
   @override
@@ -24,7 +25,6 @@ const _petLines = ['I feel amazing today.', 'Belly rubs, please!', 'Is that a tr
 const _nightLines = ['Zzz… dreaming about squirrels.', 'Goodnight. Big day tomorrow.'];
 
 class _HomeTabState extends State<HomeTab> {
-  bool? _nightOverride;
   int _taps = 0, _line = 0;
 
   bool get _autoNight {
@@ -32,12 +32,36 @@ class _HomeTabState extends State<HomeTab> {
     return h >= 20 || h < 6;
   }
 
-  bool get _night => _nightOverride ?? _autoNight;
+  bool get _night => _autoNight; // night look follows the clock (8 PM – 6 AM)
 
-  void _pet() => setState(() {
-        _taps++;
-        _line++;
-      });
+  bool _petted = false; // closed-eye "happy" smile for a moment after petting
+
+  void _pet() {
+    setState(() {
+      _taps++;
+      _line++;
+      _petted = true;
+    });
+    final n = _taps;
+    Future.delayed(const Duration(milliseconds: 2200), () {
+      if (mounted && n == _taps) setState(() => _petted = false); // eyes open again
+    });
+  }
+
+  Future<void> _photo(Pet pet) async {
+    final pets = context.appRead.pets;
+    final choice = await choosePetPhoto(context, petId: pet.id, petName: pet.name, current: pet.photoPath);
+    switch (choice) {
+      case PetPhotoPicked(:final path):
+        pet.photoPath = path;
+        pets.update(pet);
+      case PetPhotoRemoved():
+        pet.photoPath = null;
+        pets.update(pet);
+      case null:
+        break;
+    }
+  }
 
   void _go(AppTab t) => ShellScope.of(context)?.goTo(t);
 
@@ -46,12 +70,14 @@ class _HomeTabState extends State<HomeTab> {
     final app = context.app;
     final pet = app.pets.active;
     if (pet == null) return const SizedBox.shrink();
-    final c = context.pp;
     final h = app.health;
     final wellness = h.wellness(pet.id);
     final today = h.todayLog(pet.id);
     final lowEnergy = today?.energy != null && today!.energy! <= 1;
-    final mood = _night ? 'sleepy' : (_taps > 0 ? 'happy' : (lowEnergy ? 'sleepy' : (wellness >= 80 ? 'happy' : (wellness >= 60 ? 'calm' : 'sleepy'))));
+    // Open eyes most of the time so they can follow the cursor, finger and scrolling:
+    // 'bright' (open eyes + smile) when feeling great, 'calm' otherwise; the closed-eye smile only
+    // right after petting; sleepy at night or after a low-energy log.
+    final mood = _night ? 'sleepy' : (_petted ? 'happy' : (lowEnergy ? 'sleepy' : (wellness >= 80 ? 'bright' : 'calm')));
 
     return PPTabPage(
       title: 'Home',
@@ -63,46 +89,13 @@ class _HomeTabState extends State<HomeTab> {
           child: Row(children: [
             Expanded(child: PPButton('Log today', icon: PPIcons.plus, height: 52, radius: 16, kind: PPButtonKind.strong, onTap: () => _go(AppTab.health))),
             const SizedBox(width: 10),
-            Expanded(child: PPButton('Ask AI', icon: PPIcons.sparks, height: 52, radius: 16, kind: PPButtonKind.ai, onTap: () => _go(AppTab.ai))),
+            Expanded(child: PPButton('Ask AI', icon: PPIcons.msg, height: 52, radius: 16, kind: PPButtonKind.ai, onTap: () => _go(AppTab.ai))),
           ]),
         ),
-        PPEnter(index: 2, child: _streak(h.streak(pet.id))),
-        PPEnter(index: 3, child: _diary(app, pet)),
-        PPEnter(index: 4, child: _walkTip(pet)),
-        if (app.ai.noticed(pet.id) case final note?)
-          PPEnter(
-            index: 5,
-            child: PPAiNote(
-              title: 'AI NOTICED',
-              onTap: () => _go(AppTab.ai),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(note, style: PPText.bodyStrong.copyWith(color: c.ink)),
-                const SizedBox(height: 6),
-                Row(children: [Text('See guidance', style: PPText.label.copyWith(color: c.skyText)), PPIcon(PPIcons.chev, size: 16, color: c.skyText)]),
-              ]),
-            ),
-          ),
-        PPEnter(index: 6, child: _comingUp(app, pet)),
-        PPEnter(index: 7, child: _money(app, pet)),
-        if (app.community.nearbyLost(limit: 1) case [final lost])
-          PPEnter(
-            index: 8,
-            child: PPCard(
-              onTap: () => Navigator.pushNamed(context, Routes.lostDetail, arguments: lost.id),
-              child: Row(children: [
-                PPIconBox(PPIcons.pin, background: c.redSoft, color: c.redText),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${lost.kind == 'found' ? 'Found' : 'Lost'} near you: ${lost.name}', style: PPText.bodyStrong.copyWith(color: c.ink)),
-                    Text('${lost.area} · ${Fmt.ago(lost.when)}', style: PPText.caption.copyWith(color: c.muted)),
-                  ]),
-                ),
-                PPIcon(PPIcons.chev, size: 18, color: c.muted),
-              ]),
-            ),
-          ),
-        PPEnter(index: 9, child: _quickHelp(pet)),
+        PPEnter(index: 2, child: _comingUp(app, pet)),
+        PPEnter(index: 3, child: _quickHelp(pet)),
+        PPEnter(index: 4, child: _streak(h.streak(pet.id))),
+        PPEnter(index: 5, child: _diary(app, pet)),
       ],
     );
   }
@@ -110,7 +103,6 @@ class _HomeTabState extends State<HomeTab> {
   // ------------------------------------------------------------------ top bar
   Widget _topBar(AppServices app, Pet pet) {
     final c = context.pp;
-    final initial = app.account.firstName == 'there' ? '?' : app.account.firstName[0].toUpperCase();
     return Row(children: [
       PPTap(
         onTap: () => _switchPet(app),
@@ -120,7 +112,7 @@ class _HomeTabState extends State<HomeTab> {
           padding: const EdgeInsets.only(left: 5, right: 12),
           decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(999)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            PetAvatar(spec: pet.avatar, size: 34, background: '#FFE6D3', animate: false, label: pet.name),
+            PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 34, background: '#FFE6D3', animate: false, label: pet.name),
             const SizedBox(width: 8),
             Text(pet.name, style: PPText.headline.copyWith(color: c.ink)),
             const SizedBox(width: 4),
@@ -129,19 +121,7 @@ class _HomeTabState extends State<HomeTab> {
         ),
       ),
       const Spacer(),
-      PPIconButton(_night ? PPIcons.sun : PPIcons.moon, label: _night ? 'Show daytime' : 'Show night time', onTap: () => setState(() {
-            _nightOverride = !_night;
-            _taps = 0;
-            _line = 0;
-          })),
-      const SizedBox(width: 8),
-      PPIconButton(
-        PPIcons.gear,
-        label: 'Profile and settings',
-        background: c.ink,
-        onTap: () => Navigator.pushNamed(context, Routes.settings),
-        child: Text(initial, style: PPText.display(18, color: c.onInk)),
-      ),
+      PPIconButton(PPIcons.gear, label: 'Settings', onTap: () => Navigator.pushNamed(context, Routes.settings)),
       const SizedBox(width: 8),
       PPIconButton(PPIcons.bell, label: 'Notifications', badge: app.health.upcoming(pet.id, limit: 1).isNotEmpty || app.community.unreadMessages > 0, onTap: () => Navigator.pushNamed(context, Routes.inbox)),
     ]);
@@ -154,7 +134,7 @@ class _HomeTabState extends State<HomeTab> {
         for (final (i, p) in app.pets.pets.indexed)
           PPListRow(
             divider: i > 0,
-            leading: PetAvatar(spec: p.avatar, size: 44, background: '#FFE6D3', animate: false, label: p.name),
+            leading: PetAvatar(spec: p.avatar, photo: p.photoPath, size: 44, background: '#FFE6D3', animate: false, label: p.name),
             title: p.name,
             subtitle: '${p.breed.isEmpty ? p.species : p.breed} · ${p.ageLabel}',
             trailing: p.id == app.pets.active?.id ? PPIcon(PPIcons.check, color: c.leaf) : null,
@@ -205,11 +185,10 @@ class _HomeTabState extends State<HomeTab> {
                   Text('${pet.name} · $status', style: PPText.display(22, spacing: -.4, color: ink)),
                 ]),
               ),
-              PPBadge('Bond lv ${app.account.bondLevel}', background: chipBg, color: ink, icon: PPIcons.heartFilled),
             ]),
             const SizedBox(height: 6),
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              _PetMe(pet: pet, mood: mood, wellness: wellness, night: night, taps: _taps, ringBg: heroBg, onPet: _pet),
+              _PetMe(pet: pet, mood: mood, wellness: wellness, night: night, taps: _taps, ringBg: heroBg, onPet: _pet, onPhoto: () => _photo(pet)),
               const SizedBox(width: 6),
               Expanded(
                 child: Padding(
@@ -330,12 +309,12 @@ class _HomeTabState extends State<HomeTab> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          PetAvatar(spec: pet.avatar, size: 36, background: '#FFE6D3', mood: 'calm', animate: false, label: pet.name),
+          PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 36, background: '#FFE6D3', mood: 'calm', animate: false, label: pet.name),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text("${pet.name.toUpperCase()}'S DIARY · YESTERDAY", style: PPText.overline.copyWith(color: c.tanText)),
-              Row(children: [PPIcon(PPIcons.spark, size: 11, color: c.muted), const SizedBox(width: 4), Text('Written on your phone from your logs', style: PPText.text(12, weight: 600, color: c.muted))]),
+              Text('Written on your phone from your logs', style: PPText.text(12, weight: 600, color: c.muted)),
             ]),
           ),
         ]),
@@ -376,35 +355,6 @@ class _HomeTabState extends State<HomeTab> {
     return parts.join(' ');
   }
 
-  // ------------------------------------------------------------------ walk tip (offline: time of day, no weather service)
-  Widget _walkTip(Pet pet) {
-    final c = context.pp;
-    final m = DateTime.now().month;
-    final hot = m >= 5 && m <= 9;
-    final (title, body) = switch (pet.species) {
-      'cat' => ('Play time: 2 short sessions', '10 minutes with a wand toy before meals keeps ${pet.name} fit and calm.'),
-      'rabbit' || 'guinea pig' || 'hamster' => ('Floor time: about 3 hours', 'Safe, pet-proofed space to hop and explore. Morning or evening is best.'),
-      'bird' => ('Out-of-cage time today', 'An hour of supervised flying or climbing. Close windows first.'),
-      'fish' || 'reptile' => ('Check the tank today', 'Look at temperature and water level. Clean the glass if it looks cloudy.'),
-      _ => hot
-          ? ('Best walk: early morning or after 6 PM', 'Hot months: touch the pavement for 7 seconds. Too hot for your hand means too hot for paws.')
-          : ('Best walk window: midday', 'Cooler months: walk when it is warmest. Dry paws after wet walks.'),
-    };
-    return PPCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Row(children: [
-        PPIconBox(hot ? PPIcons.sun : PPIcons.walk, background: const Color(0xFFFFF3D6), color: const Color(0xFFC98A12), size: 52, radius: 16, iconSize: 26),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: PPText.headline.copyWith(color: c.ink)),
-            const SizedBox(height: 2),
-            Text(body, style: PPText.caption.copyWith(color: c.muted)),
-          ]),
-        ),
-      ]),
-    );
-  }
 
   // ------------------------------------------------------------------ coming up
   Widget _comingUp(AppServices app, Pet pet) {
@@ -456,27 +406,6 @@ class _HomeTabState extends State<HomeTab> {
     return '${Fmt.date(d)} · $n days';
   }
 
-  // ------------------------------------------------------------------ money
-  Widget _money(AppServices app, Pet pet) {
-    final c = context.pp;
-    final spent = app.money.spentThisMonth(petId: pet.id);
-    final budget = app.money.monthlyBudget;
-    return PPCard(
-      onTap: () => _go(AppTab.money),
-      semanticLabel: 'Money this month',
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Expanded(child: Text('Spent on ${pet.name} in ${Fmt.monthName(DateTime.now().month)}', style: PPText.headline.copyWith(color: c.ink))),
-          Text(Fmt.money(spent, app.currency), style: PPText.number(20, color: c.ink)),
-          if (budget != null && budget > 0) Text(' of ${Fmt.money(budget, app.currency)}', style: PPText.text(14, color: c.muted)),
-        ]),
-        if (budget != null && budget > 0) ...[
-          const SizedBox(height: 10),
-          PPProgressBar(value: spent / budget, color: spent > budget ? c.red : c.ink),
-        ],
-      ]),
-    );
-  }
 
   // ------------------------------------------------------------------ quick help
   Widget _quickHelp(Pet pet) {
@@ -484,8 +413,8 @@ class _HomeTabState extends State<HomeTab> {
     final tools = [
       ('First aid', PPIcons.aid, c.redSoft, c.redText, () => Navigator.pushNamed(context, Routes.firstAid)),
       ('Food check', PPIcons.food, c.tanSoft, c.tanText, () => Navigator.pushNamed(context, Routes.food)),
-      ('Lost-pet tag', PPIcons.tag, c.leafSoft, c.leaf, () => Navigator.pushNamed(context, Routes.tag, arguments: pet.id)),
-      ('Sitters', PPIcons.house, c.skySoft, c.skyText, () => Navigator.pushNamed(context, Routes.sitters)),
+      ('Pet tag', PPIcons.tag, c.leafSoft, c.leaf, () => Navigator.pushNamed(context, Routes.tag, arguments: pet.id)),
+      ('SOS', PPIcons.alarm, c.redSoft, c.redText, () => Navigator.pushNamed(context, Routes.sos)),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(padding: const EdgeInsets.only(top: 4, bottom: 10), child: Text('Quick help', style: PPText.section.copyWith(color: c.ink))),
@@ -516,7 +445,7 @@ class _HomeTabState extends State<HomeTab> {
 
 /// Avatar inside the wellness ring. Tap to pet: squish, floating hearts, happy mood.
 class _PetMe extends StatefulWidget {
-  const _PetMe({required this.pet, required this.mood, required this.wellness, required this.night, required this.taps, required this.ringBg, required this.onPet});
+  const _PetMe({required this.pet, required this.mood, required this.wellness, required this.night, required this.taps, required this.ringBg, required this.onPet, required this.onPhoto});
   final Pet pet;
   final String mood;
   final int wellness;
@@ -524,6 +453,7 @@ class _PetMe extends StatefulWidget {
   final int taps;
   final Color ringBg;
   final VoidCallback onPet;
+  final VoidCallback onPhoto;
   @override
   State<_PetMe> createState() => _PetMeState();
 }
@@ -586,7 +516,7 @@ class _PetMeState extends State<_PetMe> with TickerProviderStateMixin {
                 final s = t == 0 ? 1.0 : 1 + .06 * math.sin(t * math.pi * 2) * (1 - t);
                 return Transform.scale(scaleX: s, scaleY: 2 - s, alignment: Alignment.bottomCenter, child: child);
               },
-              child: PetAvatar(spec: widget.pet.avatar, size: 160, background: widget.night ? '#2A4A3B' : '#FFFFFF', mood: widget.mood, label: '${widget.pet.name}, tap to pet'),
+              child: PetAvatar(spec: widget.pet.avatar, photo: widget.pet.photoPath, size: 160, background: widget.night ? '#2A4A3B' : '#FFFFFF', mood: widget.mood, label: '${widget.pet.name}, tap to pet'),
             ),
           ),
           Positioned.fill(
@@ -609,6 +539,25 @@ class _PetMeState extends State<_PetMe> with TickerProviderStateMixin {
                       }(),
                   ]);
                 },
+              ),
+            ),
+          ),
+          Positioned(
+            right: 8,
+            top: 10,
+            child: PPTap(
+              onTap: widget.onPhoto,
+              semanticLabel: widget.pet.photoPath == null ? 'Add a photo of ${widget.pet.name}' : 'Change ${widget.pet.name}\'s photo',
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: widget.ringBg, width: 3),
+                  boxShadow: [BoxShadow(color: const Color(0xFF1F3A2E).withValues(alpha: .12), blurRadius: 8, offset: const Offset(0, 2))],
+                ),
+                child: Center(child: PPIcon(PPIcons.camera, size: 18, color: c.ink)),
               ),
             ),
           ),

@@ -3,13 +3,11 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/avatar/avatar_spec.dart';
-import '../../core/format.dart';
 import '../../data/app_services.dart';
 import '../../data/content.dart';
-import '../../data/pets_store.dart';
 import '../../data/repo.dart';
 
-// All community data is local demo data (no backend). Neighbours, rooms, sitters and rescues are seeded;
+// All community data is local demo data (no backend). Neighbours, rooms and rescues are seeded;
 // the user's own posts, replies, reports, messages, bookings and tag settings are saved on the device.
 
 DateTime _d(dynamic v) => v is String ? parseIso(v) : DateTime.now();
@@ -92,12 +90,12 @@ class LostPet {
   final String kind; // 'lost' | 'found'
   final String name; // "Luna, ginger tabby" style short title, or "Unknown"
   final String species;
-  final String area;
+  String area;
   final DateTime when;
-  final String desc;
+  String desc;
   final double distKm;
   final String by;
-  final String phone;
+  String phone;
   final AvatarSpec avatar;
   String status; // 'open' | 'reunited'
   final String? petId; // the user's own pet, when they reported it lost
@@ -131,6 +129,37 @@ class AdoptListing {
       );
 }
 
+/// A pet listed as a breeding partner. Others' listings are demo data; the user's own are saved on the phone.
+class BreedListing {
+  BreedListing({required this.id, required this.name, required this.species, required this.breed, required this.sex, this.ageYears, this.area = '', this.distKm = 0, required this.by, this.note = '', AvatarSpec? avatar, this.traits = const [], this.petId, this.mine = false})
+      : avatar = avatar ?? AvatarSpec.forSpecies(species);
+  final String id, name, species, breed, sex, area, by; // sex: 'm' | 'f'
+  final double? ageYears;
+  final double distKm;
+  String note;
+  List<String> traits;
+  final AvatarSpec avatar;
+  final String? petId; // the user's own pet
+  final bool mine;
+
+  String get sexLabel => sex == 'f' ? 'Female' : 'Male';
+  String get ageLabel {
+    final a = ageYears;
+    if (a == null) return '';
+    return a < 1 ? '${(a * 12).round()} mo' : '${a.floor()} yr${a.floor() == 1 ? '' : 's'}';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id, 'name': name, 'species': species, 'breed': breed, 'sex': sex, 'ageYears': ageYears, 'area': area, 'distKm': distKm, 'by': by, 'note': note,
+        'avatar': avatar.toJson(), 'traits': traits, 'petId': petId, 'mine': mine,
+      };
+  factory BreedListing.fromJson(Map<String, dynamic> j) => BreedListing(
+        id: j['id'], name: j['name'] ?? '', species: j['species'] ?? 'dog', breed: j['breed'] ?? '', sex: j['sex'] ?? 'm', ageYears: (j['ageYears'] as num?)?.toDouble(),
+        area: j['area'] ?? '', distKm: (j['distKm'] as num?)?.toDouble() ?? 0, by: j['by'] ?? '', note: j['note'] ?? '', avatar: _av(j['avatar']),
+        traits: ((j['traits'] as List?) ?? const []).cast<String>(), petId: j['petId'], mine: j['mine'] ?? false,
+      );
+}
+
 class Msg {
   Msg({required this.from, required this.text, required this.t});
   final String from; // 'me' | 'peer' | 'sys'
@@ -144,7 +173,7 @@ class Msg {
 class MsgThread {
   MsgThread({required this.id, required this.peerType, required this.peerId, required this.peerName, this.about = '', this.unread = 0, List<Msg>? msgs, this.replies = 0}) : msgs = msgs ?? [];
   final String id;
-  final String peerType; // 'sitter' | 'adopt' | 'lost' | 'neighbour'
+  final String peerType; // 'adopt' | 'lost' | 'breed' | 'neighbour'
   final String peerId;
   final String peerName;
   final String about; // pet the chat is about
@@ -162,154 +191,9 @@ class MsgThread {
       );
 }
 
-class Review {
-  Review({required this.by, required this.stars, required this.text, required this.t});
-  final String by;
-  final int stars;
-  final String text;
-  final DateTime t;
-  Map<String, dynamic> toJson() => {'by': by, 'stars': stars, 'text': text, 't': t.toIso8601String()};
-  factory Review.fromJson(Map<String, dynamic> j) => Review(by: j['by'] ?? '', stars: j['stars'] ?? 5, text: j['text'] ?? '', t: _d(j['t']));
-}
-
-class Sitter {
-  Sitter({
-    required this.id,
-    required this.name,
-    required this.rating,
-    required this.jobs,
-    required this.services,
-    required this.priceUsd,
-    required this.per,
-    required this.area,
-    required this.distKm,
-    required this.species,
-    required this.about,
-    required this.color,
-    this.years = 1,
-    this.repliesIn = 'about an hour',
-    List<Review>? reviews,
-  }) : reviews = reviews ?? [];
-
-  final String id, name;
-  double rating;
-  int jobs;
-  final List<String> services; // from content.json SIT_SERV
-  final double priceUsd; // base price in USD, localised with the region factor
-  final String per; // 'walk' | 'visit' | 'day' | 'night'
-  final String area;
-  final double distKm;
-  final List<String> species;
-  final String about;
-  final String color; // '#RRGGBB' for the initial avatar
-  final int years;
-  final String repliesIn;
-  final List<Review> reviews;
-
-  String get initials => name.split(' ').where((w) => w.isNotEmpty).map((w) => w[0]).take(2).join().toUpperCase();
-  String get firstName => name.split(' ').first;
-
-  Map<String, dynamic> toJson() => {
-        'id': id, 'name': name, 'rating': rating, 'jobs': jobs, 'services': services, 'priceUsd': priceUsd, 'per': per, 'area': area, 'distKm': distKm,
-        'species': species, 'about': about, 'color': color, 'years': years, 'repliesIn': repliesIn, 'reviews': reviews.map((r) => r.toJson()).toList(),
-      };
-  factory Sitter.fromJson(Map<String, dynamic> j) => Sitter(
-        id: j['id'], name: j['name'] ?? '', rating: (j['rating'] as num?)?.toDouble() ?? 5, jobs: j['jobs'] ?? 0, services: ((j['services'] as List?) ?? const []).cast<String>(),
-        priceUsd: (j['priceUsd'] as num?)?.toDouble() ?? 20, per: j['per'] ?? 'day', area: j['area'] ?? '', distKm: (j['distKm'] as num?)?.toDouble() ?? 1,
-        species: ((j['species'] as List?) ?? const []).cast<String>(), about: j['about'] ?? '', color: j['color'] ?? '#2F7A4F', years: j['years'] ?? 1,
-        repliesIn: j['repliesIn'] ?? 'about an hour', reviews: _maps(j['reviews']).map(Review.fromJson).toList(),
-      );
-}
-
-/// One live update during a sitter job. [icon] is a key: 'food' | 'walk' | 'water' | 'play' | 'photo' | 'home' | 'check' | 'pin'.
-class JobUpdate {
-  JobUpdate({required this.t, required this.icon, required this.text, this.photo = false});
-  final DateTime t;
-  final String icon;
-  final String text;
-  final bool photo;
-  Map<String, dynamic> toJson() => {'t': t.toIso8601String(), 'icon': icon, 'text': text, 'photo': photo};
-  factory JobUpdate.fromJson(Map<String, dynamic> j) => JobUpdate(t: _d(j['t']), icon: j['icon'] ?? 'check', text: j['text'] ?? '', photo: j['photo'] ?? false);
-}
-
-class SitterJob {
-  SitterJob({
-    required this.id,
-    required this.sitterId,
-    required this.petIds,
-    required this.petNames,
-    required this.service,
-    required this.from,
-    required this.to,
-    required this.price,
-    required this.currency,
-    this.status = 'requested',
-    this.notes = '',
-    this.card = 'Visa •••• 4242',
-    DateTime? created,
-    List<JobUpdate>? updates,
-    this.walkStart,
-    this.walkMins = 45,
-    this.rated = 0,
-    this.step = 0,
-  })  : created = created ?? DateTime.now(),
-        updates = updates ?? [];
-
-  final String id, sitterId;
-  final List<String> petIds;
-  final String petNames;
-  final String service;
-  final DateTime from, to;
-  final double price;
-  final String currency;
-  String status; // 'requested' | 'accepted' | 'active' | 'done' | 'cancelled'
-  final String notes;
-  final String card;
-  final DateTime created;
-  final List<JobUpdate> updates; // newest first
-  DateTime? walkStart;
-  int walkMins;
-  int rated; // stars the user gave (0 = not yet)
-  int step; // how many demo updates have played
-
-  bool get isWalk => service == 'Dog walking';
-  bool get upcoming => status == 'requested' || status == 'accepted' || status == 'active';
-
-  /// 0..1 progress of a live walk.
-  double get walkProgress => walkStart == null ? 0 : (DateTime.now().difference(walkStart!).inSeconds / (walkMins * 60)).clamp(0, 1).toDouble();
-
-  Map<String, dynamic> toJson() => {
-        'id': id, 'sitterId': sitterId, 'petIds': petIds, 'petNames': petNames, 'service': service, 'from': from.toIso8601String(), 'to': to.toIso8601String(),
-        'price': price, 'currency': currency, 'status': status, 'notes': notes, 'card': card, 'created': created.toIso8601String(),
-        'updates': updates.map((u) => u.toJson()).toList(), 'walkStart': walkStart?.toIso8601String(), 'walkMins': walkMins, 'rated': rated, 'step': step,
-      };
-  factory SitterJob.fromJson(Map<String, dynamic> j) => SitterJob(
-        id: j['id'], sitterId: j['sitterId'] ?? '', petIds: ((j['petIds'] as List?) ?? const []).cast<String>(), petNames: j['petNames'] ?? '', service: j['service'] ?? '',
-        from: _d(j['from']), to: _d(j['to']), price: (j['price'] as num?)?.toDouble() ?? 0, currency: j['currency'] ?? 'USD', status: j['status'] ?? 'requested',
-        notes: j['notes'] ?? '', card: j['card'] ?? 'Visa •••• 4242', created: _d(j['created']), updates: _maps(j['updates']).map(JobUpdate.fromJson).toList(),
-        walkStart: j['walkStart'] == null ? null : _d(j['walkStart']), walkMins: j['walkMins'] ?? 45, rated: j['rated'] ?? 0, step: j['step'] ?? 0,
-      );
-}
-
-/// The user's own application to become a sitter.
-class SitterApplication {
-  SitterApplication({required this.services, required this.price, required this.per, required this.area, required this.about, required this.idDoc, required this.sent, this.status = 'pending'});
-  final List<String> services;
-  final double price; // in the user's currency
-  final String per;
-  final String area, about, idDoc;
-  final DateTime sent;
-  String status; // 'pending' | 'approved'
-  Map<String, dynamic> toJson() => {'services': services, 'price': price, 'per': per, 'area': area, 'about': about, 'idDoc': idDoc, 'sent': sent.toIso8601String(), 'status': status};
-  factory SitterApplication.fromJson(Map<String, dynamic> j) => SitterApplication(
-        services: ((j['services'] as List?) ?? const []).cast<String>(), price: (j['price'] as num?)?.toDouble() ?? 0, per: j['per'] ?? 'walk', area: j['area'] ?? '',
-        about: j['about'] ?? '', idDoc: j['idDoc'] ?? '', sent: _d(j['sent']), status: j['status'] ?? 'pending',
-      );
-}
-
 class ContentReport {
   ContentReport({required this.id, required this.kind, required this.ref, required this.why, this.note = '', required this.t});
-  final String id, kind, ref, why, note; // kind: 'post' | 'lost' | 'adopt' | 'sitter' | 'thread'
+  final String id, kind, ref, why, note; // kind: 'post' | 'lost' | 'adopt' | 'thread'
   final DateTime t;
   Map<String, dynamic> toJson() => {'id': id, 'kind': kind, 'ref': ref, 'why': why, 'note': note, 't': t.toIso8601String()};
   factory ContentReport.fromJson(Map<String, dynamic> j) => ContentReport(id: j['id'], kind: j['kind'] ?? '', ref: j['ref'] ?? '', why: j['why'] ?? '', note: j['note'] ?? '', t: _d(j['t']));
@@ -317,7 +201,7 @@ class ContentReport {
 
 /// QR tag settings for one of the user's pets.
 class PetTag {
-  PetTag({required this.code, this.message = 'Friendly. Please call my family.', this.lost = false, List<Reply>? scans}) : scans = scans ?? [];
+  PetTag({required this.code, this.message = 'Friendly. Please help me get home.', this.lost = false, List<Reply>? scans}) : scans = scans ?? [];
   final String code; // "PP-7K2F"
   String message;
   bool lost;
@@ -327,7 +211,7 @@ class PetTag {
       PetTag(code: j['code'] ?? 'PP-0000', message: j['message'] ?? '', lost: j['lost'] ?? false, scans: _maps(j['scans']).map(Reply.fromJson).toList());
 }
 
-/// Community data: rooms, posts, lost & found, adoption, messages, sitters, bookings, reports and pet tags.
+/// Community data: rooms, posts, lost & found, adoption, messages, reports and pet tags.
 class CommunityStore extends Repo {
   @override
   String get storeKey => 'community';
@@ -336,15 +220,11 @@ class CommunityStore extends Repo {
   final List<Post> posts = [];
   final List<LostPet> lost = [];
   final List<AdoptListing> adopt = [];
+  final List<BreedListing> breeding = [];
   final List<MsgThread> threads = [];
-  final List<Sitter> sitters = [];
-  final List<SitterJob> jobs = [];
   final List<ContentReport> reports = [];
   final Map<String, PetTag> tags = {};
-  SitterApplication? application;
 
-  /// Bumped on every clear (sign out / account switch) so pending demo timers don't write into the wrong account.
-  int _gen = 0;
 
   // ------------------------------------------------------------------ cross-feature API
 
@@ -362,22 +242,8 @@ class CommunityStore extends Repo {
 
   // ------------------------------------------------------------------ static content
 
-  static List<String> get services => ((AppContent.instance.raw['SIT_SERV'] as List?) ?? const ['Dog walking', 'Drop-in visits', 'Day sitting', 'Overnight sitting', 'Holiday care']).cast<String>();
   static List<String> get reportReasons =>
       ((AppContent.instance.raw['REPORT_WHY'] as List?) ?? const ['Looks like spam or a scam', 'Asking for money', 'Rude or harmful', 'Wrong or fake information', 'Something else']).cast<String>();
-
-  /// A USD base price in the user's region (factor + rounding step from content.json REGIONS).
-  static double localPrice(double usd, Region r) {
-    final double step = r.step <= 0 ? 1 : r.step;
-    return (usd * r.factor / step).round() * step;
-  }
-
-  /// Number of billable units (walks, visits, days or nights) for a booking.
-  static int units(String service, DateTime from, DateTime to) {
-    final days = DateTime(to.year, to.month, to.day).difference(DateTime(from.year, from.month, from.day)).inDays;
-    if (service == 'Overnight sitting') return days < 1 ? 1 : days;
-    return days + 1 < 1 ? 1 : days + 1;
-  }
 
   // ------------------------------------------------------------------ lookups
 
@@ -404,15 +270,6 @@ class CommunityStore extends Repo {
   AdoptListing? adoptById(String? id) => adopt.where((a) => a.id == id).firstOrNull;
   MsgThread? thread(String? id) => threads.where((t) => t.id == id).firstOrNull;
   List<MsgThread> get sortedThreads => threads.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
-  Sitter? sitter(String? id) => sitters.where((s) => s.id == id).firstOrNull;
-  List<Sitter> sittersFor({String service = 'all'}) => sitters.where((s) => service == 'all' || s.services.contains(service)).toList()..sort((a, b) => a.distKm.compareTo(b.distKm));
-  SitterJob? job(String? id) => jobs.where((j) => j.id == id).firstOrNull;
-  List<SitterJob> get activeJobs => jobs.where((j) => j.upcoming).toList()..sort((a, b) => a.from.compareTo(b.from));
-  List<SitterJob> get pastJobs => jobs.where((j) => !j.upcoming).toList()..sort((a, b) => b.from.compareTo(a.from));
-
-  /// The booking happening right now (for Home or the Community tab), if any.
-  SitterJob? get liveJob => jobs.where((j) => j.status == 'active').firstOrNull;
-
   PetTag tagFor(String petId) => tags.putIfAbsent(petId, () {
         final code = (DateTime.now().microsecondsSinceEpoch ^ petId.hashCode).toRadixString(36).toUpperCase();
         return PetTag(code: 'PP-${code.substring(code.length - 4)}');
@@ -444,19 +301,6 @@ class CommunityStore extends Repo {
       r.members++;
     }
     save();
-    // A neighbour replies a little later so the room feels alive.
-    final g = _gen;
-    Timer(const Duration(seconds: 6), () {
-      if (g != _gen || post(p.id) == null) return;
-      const answers = [
-        ('Hira', 'Great question! We had the same thing. Small steps and lots of treats worked for us.'),
-        ('Omar', 'Following this. Would love to hear what others say.'),
-        ('Leah', 'Same here last month. It got better after a week or two.'),
-      ];
-      final a = answers[posts.where((x) => x.mine).length % answers.length];
-      p.replies.add(Reply(by: a.$1, text: a.$2, t: DateTime.now()));
-      save();
-    });
     return p;
   }
 
@@ -474,7 +318,13 @@ class CommunityStore extends Repo {
 
   // ------------------------------------------------------------------ lost & found
 
+  /// Saves a new report on this phone. A pet that already has an open lost report gets that report back
+  /// (no duplicates).
   LostPet reportLost({required String kind, required String name, required String species, required String area, required String desc, required String by, required String phone, AvatarSpec? avatar, String? petId}) {
+    if (kind == 'lost' && petId != null) {
+      final open = lostReportFor(petId);
+      if (open != null) return open;
+    }
     final l = LostPet(
       id: newId('l'),
       kind: kind,
@@ -493,19 +343,17 @@ class CommunityStore extends Repo {
     lost.insert(0, l);
     if (petId != null && kind == 'lost') tagFor(petId).lost = true;
     save();
-    // Demo: a neighbour reports a sighting a little later.
-    final g = _gen;
-    Timer(const Duration(seconds: 8), () {
-      final x = lostById(l.id);
-      if (g != _gen || x == null || !x.open) return;
-      x.sightings.add(Reply(
-        by: 'Maria G.',
-        text: kind == 'lost' ? 'I think I just saw ${petId == null ? 'this pet' : name} near ${area.isEmpty ? 'the park' : area}, about 10 minutes ago. Heading that way.' : 'I think this might be my neighbour\'s pet. I\'ll let them know.',
-        t: DateTime.now(),
-      ));
-      save();
-    });
     return l;
+  }
+
+  /// Change the details of one of the user's own posts.
+  void updateLost(String lostId, {required String area, required String desc}) {
+    final l = lostById(lostId);
+    if (l == null || !l.mine) return;
+    l
+      ..area = area.trim()
+      ..desc = desc.trim();
+    save();
   }
 
   void addSighting(String lostId, String text, String by) {
@@ -534,6 +382,57 @@ class CommunityStore extends Repo {
   /// The user's open lost report for one of their pets.
   LostPet? lostReportFor(String petId) => lost.where((l) => l.mine && l.petId == petId && l.open).firstOrNull;
 
+  // ------------------------------------------------------------------ breeding
+
+  static const breedTraits = ['Vaccinated', 'Health checked', 'Calm', 'Good with other pets', 'Pedigree papers'];
+
+  BreedListing? breedById(String? id) => breeding.where((b) => b.id == id).firstOrNull;
+  BreedListing? myBreedListing(String petId) => breeding.where((b) => b.mine && b.petId == petId).firstOrNull;
+
+  /// Why a pet can't be listed yet, or null when it can.
+  static String? cannotBreed({required String name, required bool neutered, double? ageYears}) {
+    if (neutered) return '$name is neutered, so $name can\'t be listed for breeding.';
+    if (ageYears != null && ageYears < 1) return '$name is still young. Wait until $name is at least 1 year old.';
+    return null;
+  }
+
+  /// Possible partners for a pet: same species, opposite sex. Same breed first, then nearest.
+  List<BreedListing> matchesFor({required String species, required String sex, required String breed, bool sameBreed = false}) {
+    String norm(String s) => s.toLowerCase().trim();
+    bool same(BreedListing b) => breed.isNotEmpty && norm(b.breed) == norm(breed);
+    final l = breeding.where((b) => !b.mine && b.species == species && b.sex != sex && (!sameBreed || same(b))).toList()
+      ..sort((a, b) {
+        if (same(a) != same(b)) return same(a) ? -1 : 1;
+        return a.distKm.compareTo(b.distKm);
+      });
+    return l;
+  }
+
+  BreedListing listForBreeding({required String petId, required String name, required String species, required String breed, required String sex, double? ageYears, required String by, required AvatarSpec avatar, String note = '', List<String> traits = const []}) {
+    final existing = myBreedListing(petId);
+    if (existing != null) return existing;
+    final b = BreedListing(id: newId('br'), name: name, species: species, breed: breed, sex: sex, ageYears: ageYears, area: 'Near you', by: by, note: note.trim(), avatar: avatar, traits: traits, petId: petId, mine: true);
+    breeding.insert(0, b);
+    save();
+    return b;
+  }
+
+  void updateBreeding(String id, {required String note, required List<String> traits}) {
+    final b = breedById(id);
+    if (b == null || !b.mine) return;
+    b
+      ..note = note.trim()
+      ..traits = traits;
+    save();
+  }
+
+  void removeBreeding(String id) {
+    final b = breedById(id);
+    if (b == null || !b.mine) return;
+    breeding.remove(b);
+    save();
+  }
+
   // ------------------------------------------------------------------ adoption
 
   void toggleSaved(String adoptId) {
@@ -545,7 +444,7 @@ class CommunityStore extends Repo {
 
   // ------------------------------------------------------------------ messages
 
-  /// Find or start a chat with a sitter, rescue, lost-pet poster or neighbour.
+  /// Find or start a chat with a rescue, lost-pet poster or neighbour.
   MsgThread threadFor({required String type, required String peerId, required String peerName, String about = ''}) {
     final existing = threads.where((t) => t.peerType == type && t.peerId == peerId).firstOrNull;
     if (existing != null) return existing;
@@ -562,138 +461,12 @@ class CommunityStore extends Repo {
     save();
   }
 
-  static const _canned = {
-    'sitter': ['Thanks! I\'ll get back to you shortly.', 'Sounds good. I\'ll bring treats and send photos.', 'No problem at all, noted!'],
-    'adopt': ['Thanks for your message! A volunteer will reply soon. Would a visit this weekend work?', 'Great! Saturday at 11 AM is free. Does that suit you?', 'Lovely. Bring any questions, we\'re happy to help.'],
-    'lost': ['Thank you so much! Can you tell me exactly where and when?', 'That really helps. I\'m heading there now.', 'Thank you for keeping an eye out!'],
-    'neighbour': ['Hi! Thanks for reaching out.', 'Ha, same here. Let\'s meet at the park sometime.', 'Sure thing!'],
-  };
 
-  /// Send a message. The other side sends a canned reply a few seconds later (demo).
+  /// Send a message. It is saved on this phone; nobody answers automatically.
   void send(String threadId, String text) {
     final t = thread(threadId);
     if (t == null || text.trim().isEmpty) return;
     t.msgs.add(Msg(from: 'me', text: text.trim(), t: DateTime.now()));
-    save();
-    final g = _gen;
-    Timer(const Duration(milliseconds: 2600), () {
-      final x = thread(threadId);
-      if (g != _gen || x == null) return;
-      final list = _canned[x.peerType] ?? _canned['neighbour']!;
-      x.msgs.add(Msg(from: 'peer', text: list[x.replies % list.length], t: DateTime.now()));
-      x.replies++;
-      x.unread++;
-      save();
-    });
-  }
-
-  // ------------------------------------------------------------------ sitters
-
-  /// Request a booking (demo payment: nothing is charged). The sitter accepts a few seconds later.
-  SitterJob book({required String sitterId, required List<Pet> pets, required String service, required DateTime from, required DateTime to, required double price, required String currency, String notes = '', String card = 'Visa •••• 4242'}) {
-    final j = SitterJob(
-      id: newId('j'),
-      sitterId: sitterId,
-      petIds: pets.map((p) => p.id).toList(),
-      petNames: pets.map((p) => p.name).join(' & '),
-      service: service,
-      from: from,
-      to: to,
-      price: price,
-      currency: currency,
-      notes: notes.trim(),
-      card: card,
-    );
-    jobs.add(j);
-    save();
-    final g = _gen;
-    Timer(const Duration(seconds: 4), () {
-      final x = job(j.id);
-      if (g != _gen || x == null || x.status != 'requested') return;
-      x.status = 'accepted';
-      x.updates.insert(0, JobUpdate(t: DateTime.now(), icon: 'check', text: '${sitter(sitterId)?.firstName ?? 'Your sitter'} accepted. See you ${Fmt.dayLabel(from).toLowerCase()}!'));
-      save();
-    });
-    return j;
-  }
-
-  void cancelJob(String jobId) {
-    final j = job(jobId);
-    if (j == null) return;
-    j.status = 'cancelled';
-    save();
-  }
-
-  /// Demo: start the booking now (a walk starts the live map).
-  void startJob(String jobId) {
-    final j = job(jobId);
-    if (j == null) return;
-    j.status = 'active';
-    j.step = 0;
-    if (j.isWalk) j.walkStart = DateTime.now();
-    j.updates.insert(0, JobUpdate(t: DateTime.now(), icon: j.isWalk ? 'walk' : 'home', text: j.isWalk ? 'Picked up ${j.petNames}. Walk started.' : 'Arrived. Hello ${j.petNames}!'));
-    save();
-  }
-
-  static const _walkScript = [
-    ('water', 'Water break in the park.', false),
-    ('photo', 'Having the best time. Photo!', true),
-    ('check', 'Poo picked up and binned.', false),
-    ('play', 'Played fetch for 10 minutes.', false),
-    ('pin', 'Heading home now.', false),
-  ];
-  static const _sitScript = [
-    ('photo', 'Nap time in the sunny spot.', true),
-    ('play', '15 minutes with the feather toy.', false),
-    ('water', 'Fresh water and bowl washed.', false),
-    ('photo', 'Says hi! All calm and happy.', true),
-    ('food', 'Dinner done, ate everything.', false),
-  ];
-
-  /// Demo live timeline: adds the next scripted update for an active job. Returns false when the script is done.
-  bool tickJob(String jobId) {
-    final j = job(jobId);
-    if (j == null || j.status != 'active') return false;
-    final script = j.isWalk ? _walkScript : _sitScript;
-    if (j.step >= script.length) return false;
-    final s = script[j.step++];
-    j.updates.insert(0, JobUpdate(t: DateTime.now(), icon: s.$1, text: s.$2, photo: s.$3));
-    save();
-    return true;
-  }
-
-  void finishJob(String jobId) {
-    final j = job(jobId);
-    if (j == null) return;
-    j.status = 'done';
-    j.updates.insert(0, JobUpdate(t: DateTime.now(), icon: 'home', text: 'All done. ${j.petNames} is home, happy and has fresh water.'));
-    save();
-  }
-
-  void rateJob(String jobId, int stars, {String text = '', String by = 'You'}) {
-    final j = job(jobId);
-    final s = sitter(j?.sitterId);
-    if (j == null || s == null) return;
-    j.rated = stars;
-    s.rating = ((s.rating * s.jobs + stars) / (s.jobs + 1) * 10).round() / 10;
-    s.jobs++;
-    s.reviews.insert(0, Review(by: by, stars: stars, text: text.isEmpty ? 'Great care for ${j.petNames}.' : text, t: DateTime.now()));
-    save();
-  }
-
-  void applyAsSitter(SitterApplication a) {
-    application = a;
-    save();
-    final g = _gen;
-    Timer(const Duration(seconds: 10), () {
-      if (g != _gen || application == null) return;
-      application!.status = 'approved';
-      save();
-    });
-  }
-
-  void withdrawApplication() {
-    application = null;
     save();
   }
 
@@ -726,17 +499,14 @@ class CommunityStore extends Repo {
 
   @override
   void clear() {
-    _gen++;
     rooms.clear();
     posts.clear();
     lost.clear();
     adopt.clear();
+    breeding.clear();
     threads.clear();
-    sitters.clear();
-    jobs.clear();
     reports.clear();
     tags.clear();
-    application = null;
   }
 
   @override
@@ -745,12 +515,10 @@ class CommunityStore extends Repo {
         'posts': posts.map((x) => x.toJson()).toList(),
         'lost': lost.map((x) => x.toJson()).toList(),
         'adopt': adopt.map((x) => x.toJson()).toList(),
+        'breeding': breeding.map((x) => x.toJson()).toList(),
         'threads': threads.map((x) => x.toJson()).toList(),
-        'sitters': sitters.map((x) => x.toJson()).toList(),
-        'jobs': jobs.map((x) => x.toJson()).toList(),
         'reports': reports.map((x) => x.toJson()).toList(),
         'tags': tags.map((k, v) => MapEntry(k, v.toJson())),
-        'application': application?.toJson(),
       };
 
   @override
@@ -759,12 +527,10 @@ class CommunityStore extends Repo {
     posts.addAll(_maps(j['posts']).map(Post.fromJson));
     lost.addAll(_maps(j['lost']).map(LostPet.fromJson));
     adopt.addAll(_maps(j['adopt']).map(AdoptListing.fromJson));
+    breeding.addAll(_maps(j['breeding']).map(BreedListing.fromJson));
     threads.addAll(_maps(j['threads']).map(MsgThread.fromJson));
-    sitters.addAll(_maps(j['sitters']).map(Sitter.fromJson));
-    jobs.addAll(_maps(j['jobs']).map(SitterJob.fromJson));
     reports.addAll(_maps(j['reports']).map(ContentReport.fromJson));
     ((j['tags'] as Map?) ?? const {}).forEach((k, v) => tags[k as String] = PetTag.fromJson((v as Map).cast<String, dynamic>()));
-    application = j['application'] == null ? null : SitterApplication.fromJson((j['application'] as Map).cast<String, dynamic>());
   }
 
   /// The shared neighbourhood is always there, even for brand-new accounts with nothing saved yet.
@@ -775,10 +541,34 @@ class CommunityStore extends Repo {
       _seedWorld();
       notifyListeners();
     }
+    if (!breeding.any((b) => !b.mine)) {
+      _seedBreeding(); // accounts saved before breeding existed
+      notifyListeners();
+    }
   }
 
-  /// The neighbourhood (rooms, neighbours' posts, lost & found, rescues, sitters) for every account.
+  /// Neighbours' pets listed for breeding (demo data, both sexes of common breeds).
+  void _seedBreeding() {
+    BreedListing b(String id, String name, String species, String breed, String sex, double age, String area, double km, String by, String note, AvatarSpec av, List<String> traits) =>
+        BreedListing(id: id, name: name, species: species, breed: breed, sex: sex, ageYears: age, area: area, distKm: km, by: by, note: note, avatar: av, traits: traits);
+    breeding.addAll([
+      b('br_max', 'Max', 'dog', 'Labrador Retriever', 'm', 3.2, 'Oak Park', 1.2, 'Ali', 'Friendly and gentle. Loves water and other dogs.', const AvatarSpec(species: 'dog', fur: '#E8C27A', pattern: 'none', mood: 'happy', acc: 'collar', accColor: '#2F7A4F'), ['Vaccinated', 'Health checked', 'Calm']),
+      b('br_bella', 'Bella', 'dog', 'Labrador Retriever', 'f', 2.6, 'Riverside', 2.4, 'Sana', 'Sweet and playful. First litter.', const AvatarSpec(species: 'dog', fur: '#3B2A22', pattern: 'none', mood: 'happy', acc: 'bow', accColor: '#E26D9A'), ['Vaccinated', 'Health checked', 'Pedigree papers']),
+      b('br_rocky', 'Rocky', 'dog', 'German Shepherd', 'm', 4.0, 'Hill Road', 3.1, 'Usman', 'Calm, well trained and great with kids.', const AvatarSpec(species: 'dog', fur: '#8A5A2B', ears: 'pointy', pattern: 'patch', mood: 'calm', acc: 'none'), ['Vaccinated', 'Health checked', 'Pedigree papers']),
+      b('br_luna', 'Luna', 'dog', 'German Shepherd', 'f', 2.9, 'Maple Street', 1.8, 'Ayesha', 'Smart and loyal. Lives with a cat.', const AvatarSpec(species: 'dog', fur: '#6B4430', ears: 'pointy', pattern: 'patch', mood: 'happy', acc: 'collar', accColor: '#FF8A3D'), ['Vaccinated', 'Good with other pets']),
+      b('br_charlie', 'Charlie', 'dog', 'Golden Retriever', 'm', 3.5, 'Westside', 2.0, 'Bilal', 'Big soft boy. Very relaxed.', const AvatarSpec(species: 'dog', fur: '#D9A066', pattern: 'none', mood: 'happy', acc: 'bandana', accColor: '#2C6FBF'), ['Vaccinated', 'Calm', 'Good with other pets']),
+      b('br_daisy', 'Daisy', 'dog', 'Golden Retriever', 'f', 2.3, 'Lake View', 4.2, 'Hira', 'Happy and healthy. Meet at the park first.', const AvatarSpec(species: 'dog', fur: '#E8C27A', pattern: 'blaze', mood: 'happy', acc: 'bow', accColor: '#F5C04A'), ['Vaccinated', 'Health checked']),
+      b('br_milo', 'Coco', 'dog', 'Beagle', 'f', 2.1, 'Oak Park', 0.9, 'Tom', 'Loves sniffing walks. Very social.', const AvatarSpec(species: 'dog', fur: '#A0612F', pattern: 'patch', mood: 'happy', acc: 'collar', accColor: '#2F7A4F'), ['Vaccinated', 'Good with other pets']),
+      b('br_buddy', 'Buddy', 'dog', 'Beagle', 'm', 3.0, 'Riverside', 2.7, 'Zara', 'Classic beagle nose. Healthy and active.', const AvatarSpec(species: 'dog', fur: '#A0612F', pattern: 'blaze', mood: 'happy', acc: 'none'), ['Vaccinated', 'Health checked']),
+      b('br_simba', 'Simba', 'cat', 'Persian', 'm', 2.8, 'Maple Street', 1.5, 'Fatima', 'Long white coat, very calm.', const AvatarSpec(species: 'cat', fur: '#F4F1EC', pattern: 'none', mood: 'calm', acc: 'collar', accColor: '#2C6FBF'), ['Vaccinated', 'Pedigree papers']),
+      b('br_misty', 'Misty', 'cat', 'Persian', 'f', 2.2, 'Westside', 2.9, 'Noor', 'Gentle indoor cat.', const AvatarSpec(species: 'cat', fur: '#A9AFB5', pattern: 'none', mood: 'calm', acc: 'bow', accColor: '#E26D9A'), ['Vaccinated', 'Calm']),
+      b('br_thumper', 'Thumper', 'rabbit', 'Holland Lop', 'm', 1.6, 'Oak Park', 1.1, 'Sara', 'Friendly lop, used to being handled.', const AvatarSpec(species: 'rabbit', fur: '#A0612F', ears: 'tall', pattern: 'none', mood: 'calm', acc: 'none'), ['Calm']),
+    ]);
+  }
+
+  /// The neighbourhood (rooms, neighbours' posts, lost & found, rescues) for every account.
   void _seedWorld() {
+    _seedBreeding();
     final now = DateTime.now();
     DateTime h(num hours) => now.subtract(Duration(minutes: (hours * 60).round()));
 
@@ -880,19 +670,6 @@ class CommunityStore extends Repo {
           avatar: const AvatarSpec(species: 'cat', fur: '#EFD9B4', pattern: 'patch', mood: 'calm', acc: 'bow', accColor: '#E26D9A')),
     ]);
 
-    Review rv(String by, int s, String t, int daysAgo) => Review(by: by, stars: s, text: t, t: now.subtract(Duration(days: daysAgo)));
-    sitters.addAll([
-      Sitter(id: 's_priya', name: 'Priya Shah', rating: 5.0, jobs: 58, services: ['Day sitting', 'Drop-in visits'], priceUsd: 20, per: 'day', area: 'Oak Park', distKm: 0.7, species: ['cat', 'dog', 'rabbit'], color: '#2C6FBF', years: 3, repliesIn: 'under an hour',
-          about: 'Animal care student. Calm with shy cats and older dogs. Photo update every 2 hours.', reviews: [rv('Omar B.', 5, 'Lovely photo updates and my cat was relaxed the whole time.', 15), rv('Leah T.', 5, 'Kind, on time and great notes.', 40)]),
-      Sitter(id: 's_aisha', name: 'Aisha Khan', rating: 4.9, jobs: 212, services: ['Dog walking', 'Overnight sitting'], priceUsd: 45, per: 'night', area: 'Oak Park', distKm: 0.3, species: ['dog'], color: '#2F7A4F', years: 6, repliesIn: 'about an hour',
-          about: 'Six years looking after Labradors and Retrievers. Lives 5 minutes from Maple Street. Big garden.', reviews: [rv('Tom H.', 5, 'Max adores her. Always on time.', 8)]),
-      Sitter(id: 's_jack', name: 'Jack Miller', rating: 4.8, jobs: 34, services: ['Dog walking'], priceUsd: 18, per: 'walk', area: 'Elm Road', distKm: 1.2, species: ['dog'], color: '#A54B14', years: 2, repliesIn: 'a few hours',
-          about: 'Runner and dog lover. Solo walks (no big groups) with a live walk map.', reviews: [rv('Leah T.', 5, 'The live walk map is brilliant.', 4)]),
-      Sitter(id: 's_nina', name: 'Nina Svensson', rating: 4.7, jobs: 12, services: ['Holiday care', 'Drop-in visits'], priceUsd: 30, per: 'day', area: 'Birch Lane', distKm: 2.0, species: ['rabbit', 'guinea', 'hamster', 'cat'], color: '#7A4E00', years: 1, repliesIn: 'same day',
-          about: 'Small pet specialist with an indoor rabbit room.'),
-      Sitter(id: 's_marco', name: 'Marco Diaz', rating: 4.9, jobs: 87, services: ['Dog walking', 'Day sitting', 'Holiday care'], priceUsd: 16, per: 'walk', area: 'Lake Ave', distKm: 1.8, species: ['dog', 'cat'], color: '#1F3A2E', years: 4, repliesIn: 'about an hour',
-          about: 'Retired teacher with a big garden and endless patience. Happy with puppies and nervous dogs.', reviews: [rv('Hira A.', 5, 'Biscuit comes home tired and happy.', 11)]),
-    ]);
   }
 
   @override
@@ -900,15 +677,11 @@ class CommunityStore extends Repo {
     final s = services as AppServices;
     final now = DateTime.now();
     DateTime h(num hours) => now.subtract(Duration(minutes: (hours * 60).round()));
-    final today = DateTime(now.year, now.month, now.day);
     clear();
     _seedWorld();
     final pets = s.pets.pets;
     final dog = pets.where((p) => p.species == 'dog').firstOrNull ?? pets.firstOrNull;
-    final cat = pets.where((p) => p.species == 'cat').firstOrNull ?? pets.lastOrNull;
     final me = s.account.firstName;
-    final cur = s.currency;
-    final region = s.region;
 
     if (dog != null) {
       posts.add(Post(id: 'po_me', roomId: 'beagle', by: me, petName: dog.name, avatar: dog.avatar, text: '${dog.name} has a chicken allergy. What treats do your beagles love that are chicken-free?', t: h(28), likes: 12, mine: true, replies: [
@@ -923,11 +696,6 @@ class CommunityStore extends Repo {
     posts.firstWhere((p) => p.id == 'po2').liked = true;
 
     threads.addAll([
-      MsgThread(id: 'th_priya', peerType: 'sitter', peerId: 's_priya', peerName: 'Priya Shah', about: cat?.name ?? '', unread: 1, replies: 1, msgs: [
-        Msg(from: 'me', text: 'Hi Priya, could you look after ${cat?.name ?? 'my cat'} for a couple of days?', t: h(31)),
-        Msg(from: 'peer', text: 'Of course! I\'ll send a photo update every 2 hours.', t: h(30)),
-        Msg(from: 'peer', text: '${cat?.name ?? 'She'} is curled up on the sofa. All good here!', t: h(.6)),
-      ]),
       MsgThread(id: 'th_shelter', peerType: 'adopt', peerId: 'ad_pumpkin', peerName: 'Shelter Home', about: 'Pumpkin', replies: 1, msgs: [
         Msg(from: 'me', text: 'Hi, is Pumpkin still looking for a home?', t: h(26)),
         Msg(from: 'peer', text: 'Yes! Would you like to visit this weekend?', t: h(25)),
@@ -938,35 +706,6 @@ class CommunityStore extends Repo {
       ]),
     ]);
 
-    double price(String id, int units) => CommunityStore.localPrice(sitter(id)!.priceUsd, region) * units;
-    if (cat != null) {
-      jobs.add(SitterJob(
-        id: 'j_priya', sitterId: 's_priya', petIds: [cat.id], petNames: cat.name, service: 'Day sitting', from: today, to: today.add(const Duration(days: 1)),
-        price: price('s_priya', 2), currency: cur, status: 'active', created: h(30), step: 0,
-        notes: 'Feed ${cat.name} twice a day, fresh water, scoop the litter and play for 15 minutes.',
-        updates: [
-          JobUpdate(t: h(1.2), icon: 'photo', text: '${cat.name} found the sunny spot by the window.', photo: true),
-          JobUpdate(t: h(3), icon: 'play', text: 'Litter scooped and fresh water. 15 minutes with the feather toy.'),
-          JobUpdate(t: h(6), icon: 'food', text: 'Arrived. Breakfast done and ${cat.name} ate the whole pouch.'),
-        ],
-      ));
-    }
-    if (dog != null) {
-      jobs.add(SitterJob(
-        id: 'j_jack', sitterId: 's_jack', petIds: [dog.id], petNames: dog.name, service: 'Dog walking', from: today, to: today, price: price('s_jack', 1), currency: cur,
-        status: 'accepted', created: h(20), notes: '45-minute walk. No chicken treats please (allergy). Wipe paws when back.',
-        updates: [JobUpdate(t: h(19), icon: 'check', text: 'Jack accepted. See you today!')],
-      ));
-      jobs.add(SitterJob(
-        id: 'j_aisha', sitterId: 's_aisha', petIds: [dog.id], petNames: dog.name, service: 'Overnight sitting', from: today.add(const Duration(days: 10)), to: today.add(const Duration(days: 13)),
-        price: price('s_aisha', 3), currency: cur, status: 'requested', created: h(5), notes: 'Two walks a day. Chicken-free food only.',
-      ));
-      jobs.add(SitterJob(
-        id: 'j_old', sitterId: 's_marco', petIds: [dog.id], petNames: dog.name, service: 'Dog walking', from: today.subtract(const Duration(days: 9)), to: today.subtract(const Duration(days: 9)),
-        price: price('s_marco', 1), currency: cur, status: 'done', rated: 5, created: now.subtract(const Duration(days: 10)), step: 5,
-        updates: [JobUpdate(t: now.subtract(const Duration(days: 9)), icon: 'home', text: 'All done. ${dog.name} is home, happy and has fresh water.')],
-      ));
-    }
     save();
   }
 }

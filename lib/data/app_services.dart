@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -60,6 +65,107 @@ class AppServices {
     }
   }
 
+  // ---------------------------------------------------------------- accounts on this phone
+  // Passwords never leave the phone and are never stored: only a salted, stretched SHA-256 hash
+  // under `pp:auth:<email>`. There is no server, so there is no password reset by email.
+
+  static String _norm(String email) => email.trim().toLowerCase();
+  String _authKey(String email) => 'pp:auth:${_norm(email)}';
+
+  /// True if this email has an account on this phone (with or without a password yet).
+  bool accountExists(String email) => prefs.containsKey(_authKey(email)) || prefs.containsKey('pp:${_norm(email)}:account');
+
+  static String _hash(String salt, String password) {
+    var bytes = utf8.encode('$salt:$password');
+    for (var i = 0; i < 20000; i++) {
+      bytes = Uint8List.fromList(sha256.convert(bytes).bytes);
+    }
+    return base64Encode(bytes);
+  }
+
+  Future<void> _setPassword(String email, String password) async {
+    final rnd = Random.secure();
+    final salt = base64Encode(List<int>.generate(16, (_) => rnd.nextInt(256)));
+    await prefs.setString(_authKey(email), jsonEncode({'salt': salt, 'hash': _hash(salt, password)}));
+  }
+
+  /// Create a new account. Returns an error message, or null on success (then signed in).
+  Future<String?> createAccount({required String email, required String password, String? name}) async {
+    if (accountExists(email)) return 'An account with this email already exists. Log in instead.';
+    await _setPassword(email, password);
+    await signIn(email, name: name);
+    return null;
+  }
+
+  // ---------------------------------------------------------------- recovery code (forgot password)
+  // There is no email reset (no server), so each account gets a recovery code to write down.
+  // Only a salted hash of it is stored, under `pp:recover:<email>`.
+
+  String _recoverKey(String email) => 'pp:recover:${_norm(email)}';
+  static String _normCode(String code) => code.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  bool hasRecoveryCode([String? email]) => prefs.containsKey(_recoverKey(email ?? currentAccount));
+
+  /// Makes a new recovery code for the signed-in account (the old one stops working) and returns it,
+  /// e.g. "K7QD-M2PX-9HTA". Shown once; the owner writes it down.
+  Future<String> newRecoveryCode() async {
+    const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+    final rnd = Random.secure();
+    final raw = List.generate(12, (_) => chars[rnd.nextInt(chars.length)]).join();
+    final salt = base64Encode(List<int>.generate(16, (_) => rnd.nextInt(256)));
+    await prefs.setString(_recoverKey(currentAccount), jsonEncode({'salt': salt, 'hash': _hash(salt, raw)}));
+    return '${raw.substring(0, 4)}-${raw.substring(4, 8)}-${raw.substring(8)}';
+  }
+
+  /// Forgot password: set a new password with the recovery code. Returns an error, or null (then signed in).
+  Future<String?> resetPassword({required String email, required String code, required String newPassword}) async {
+    if (!accountExists(email)) return 'No account with this email on this phone.';
+    final raw = prefs.getString(_recoverKey(email));
+    if (raw == null) return 'This account has no recovery code, so the password can\'t be reset.';
+    final j = jsonDecode(raw) as Map<String, dynamic>;
+    if (_hash(j['salt'] as String, _normCode(code)) != j['hash']) return 'That recovery code is not right. Check it and try again.';
+    if (newPassword.length < 8) return 'Use at least 8 characters.';
+    await _setPassword(email, newPassword);
+    await signIn(email);
+    return null;
+  }
+
+  /// Change the password while signed in. Returns an error, or null.
+  Future<String?> changePassword({required String current, required String newPassword}) async {
+    final raw = prefs.getString(_authKey(currentAccount));
+    if (raw != null) {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      if (_hash(j['salt'] as String, current) != j['hash']) return 'Your current password is not right.';
+    }
+    if (newPassword.length < 8) return 'Use at least 8 characters.';
+    await _setPassword(currentAccount, newPassword);
+    return null;
+  }
+
+  /// For an account with no recovery code and a forgotten password: remove it from this phone to start again.
+  Future<void> removeLockedAccount(String email) async {
+    final e = _norm(email);
+    for (final k in prefs.getKeys().where((k) => k.startsWith('pp:$e:')).toList()) {
+      await prefs.remove(k);
+    }
+    await prefs.remove(_authKey(e));
+    await prefs.remove(_recoverKey(e));
+  }
+
+  /// Log in with email and password. Returns an error message, or null on success.
+  /// Accounts made before passwords existed have no hash yet: the first password used is saved.
+  Future<String?> logIn(String email, String password) async {
+    final raw = prefs.getString(_authKey(email));
+    if (raw == null) {
+      if (!prefs.containsKey('pp:${_norm(email)}:account')) return 'No account with this email. Create one first.';
+      await _setPassword(email, password);
+    } else {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      if (_hash(j['salt'] as String, password) != j['hash']) return 'Wrong password. Please try again.';
+    }
+    await signIn(email);
+    return null;
+  }
+
   /// Sign in to the demo account (Sara, with Milo and Miso and realistic history).
   Future<void> startDemo() async {
     await signIn('sara@example.com', name: 'Sara');
@@ -81,6 +187,8 @@ class AppServices {
     for (final s in stores) {
       await s.wipe();
     }
+    await prefs.remove(_authKey(currentAccount));
+    await prefs.remove(_recoverKey(currentAccount));
     await signOut();
   }
 

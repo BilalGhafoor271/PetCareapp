@@ -87,7 +87,7 @@ class _FoodScreenState extends State<FoodScreen> {
 
     return PPSubPage(
       title: 'Food safety',
-      subtitle: 'AI · offline list',
+      subtitle: 'Works offline',
       children: [
         Text('Can ${pet?.name ?? 'my pet'} eat this?', style: PPText.display(28, height: 32, spacing: -.6, color: c.ink)),
         SingleChildScrollView(

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -8,14 +9,17 @@ import '../theme/motion.dart';
 import '../theme/text.dart';
 import 'avatar_spec.dart';
 import 'avatar_svg.dart';
+import 'look_target.dart';
 
 /// Animated pet avatar ("Always alive, never busy"): blinks every 4.2 s, breathes every 3.6 s, ears sway,
-/// the collar tag swings and a sleepy "z" floats up. All motion stops with Reduce Motion or [animate] = false.
+/// the collar tag swings and a sleepy "z" floats up. Open (calm) eyes follow the cursor or finger
+/// anywhere on screen ([LookTracker]). All motion stops with Reduce Motion or [animate] = false.
+/// With a [photo] (a real picture of the pet on this phone) the photo is shown instead.
 ///
 ///   PetAvatar(spec: pet.avatar, size: 160, background: '#FFFFFF')
 ///   PetAvatar(spec: pet.avatar, size: 34, background: '#FFE6D3', animate: false)
 class PetAvatar extends StatefulWidget {
-  const PetAvatar({super.key, required this.spec, this.size = 96, this.background = '#DDE7CF', this.mood, this.animate, this.label = 'Pet avatar'});
+  const PetAvatar({super.key, required this.spec, this.size = 96, this.background = '#DDE7CF', this.mood, this.animate, this.label = 'Pet avatar', this.photo});
   final AvatarSpec spec;
   final double size;
 
@@ -29,6 +33,9 @@ class PetAvatar extends StatefulWidget {
   final bool? animate;
   final String label;
 
+  /// Path of a real photo of the pet on this phone. Shown instead of the cartoon when the file exists.
+  final String? photo;
+
   @override
   State<PetAvatar> createState() => _PetAvatarState();
 }
@@ -36,6 +43,7 @@ class PetAvatar extends StatefulWidget {
 class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMixin {
   Ticker? _ticker;
   final _t = ValueNotifier<double>(0);
+  Offset _eye = Offset.zero; // eye offset in the 200x200 grid, eased toward the look target
   late AvatarLayers _layers;
 
   AvatarSpec get _spec => widget.mood == null ? widget.spec : widget.spec.copyWith(mood: widget.mood);
@@ -59,12 +67,46 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
   void _syncTicker(bool on) {
     if (on && _ticker == null) {
       final offset = (identityHashCode(this) % 1000) / 1000 * 4.2; // so avatars don't blink/breathe in sync
-      _ticker = createTicker((d) => _t.value = d.inMicroseconds / 1e6 + offset)..start();
+      _ticker = createTicker((d) {
+        _eye = Offset.lerp(_eye, _lookOffset(), .2)!;
+        _t.value = d.inMicroseconds / 1e6 + offset;
+      })..start();
     } else if (!on && _ticker != null) {
       _ticker!.dispose();
       _ticker = null;
       _t.value = 0;
+      _eye = Offset.zero;
     }
+  }
+
+  /// How far the eyes can travel in the 200×200 grid (the eye is 13 wide, the head ~100).
+  static const _maxX = 9.0, _maxY = 7.5;
+
+  /// Where the eyes should point: against the scroll while the page is scrolling, otherwise toward
+  /// the last pointer position (cursor or finger). With no input for a while, the pet glances
+  /// left and right now and then. Zero for faces without open eyes.
+  Offset _lookOffset() {
+    if (!_layers.canBlink) return Offset.zero;
+    final scroll = LookTarget.scrollLook; // page moves up → eyes look down
+    if (scroll != null) return Offset(scroll.dx * _maxX, scroll.dy * _maxY);
+    final target = LookTarget.current;
+    if (target == null) return _idleGlance();
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return Offset.zero;
+    final v = target - box.localToGlobal(box.size.center(Offset.zero));
+    final dist = v.distance;
+    if (dist < 1) return Offset.zero;
+    final reach = (dist / (widget.size * .45)).clamp(0.0, 1.0); // only a pointer right on the face gives a small glance
+    return Offset(v.dx / dist * _maxX * reach, v.dy / dist * _maxY * reach);
+  }
+
+  /// Idle (no input for 6 s): every 7 s look left, then right, then back to the front.
+  Offset _idleGlance() {
+    if (LookTarget.idleFor < const Duration(seconds: 6)) return Offset.zero;
+    final p = _t.value % 7;
+    if (p > 1.6 && p < 2.8) return const Offset(-.75 * _maxX, .1 * _maxY);
+    if (p > 3.4 && p < 4.6) return const Offset(.75 * _maxX, -.15 * _maxY);
+    return Offset.zero;
   }
 
   @override
@@ -73,6 +115,8 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
     _t.dispose();
     super.dispose();
   }
+
+  static Color _hex(String h) => Color(int.parse('FF${h.replaceFirst('#', '')}', radix: 16));
 
   static double _wave(double t, double period) => (1 - math.cos(2 * math.pi * t / period)) / 2; // 0→1→0
 
@@ -92,6 +136,22 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
+    final photo = widget.photo;
+    if (photo != null && File(photo).existsSync()) {
+      _syncTicker(false);
+      final s = widget.size;
+      return Semantics(
+        image: true,
+        label: widget.label,
+        child: Container(
+          width: s,
+          height: s,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: widget.background == null ? null : _hex(widget.background!)),
+          clipBehavior: Clip.antiAlias,
+          child: Image.file(File(photo), fit: BoxFit.cover, cacheWidth: (s * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true),
+        ),
+      );
+    }
     _syncTicker(_shouldAnimate(context));
     final L = _layers, s = widget.size, k = s / 200;
 
@@ -101,19 +161,25 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
       _layer(L.head),
       _rotating(L.floppyLeft, 64, 64, (t) => 5 * _wave(t, 3.2)),
       _rotating(L.floppyRight, 136, 64, (t) => -5 * _wave(t, 3.2)),
-      Positioned.fill(
-        child: ValueListenableBuilder<double>(
-          valueListenable: _t,
-          builder: (_, t, _) {
-            final phase = (t % 4.2) / 4.2;
-            final closed = L.canBlink && t > 0 && phase > .93 && phase < .99;
-            return Stack(children: [
-              Positioned.fill(child: Opacity(opacity: closed ? 0 : 1, child: SvgPicture.string(L.faceOpen, fit: BoxFit.fill))),
-              if (L.canBlink) Positioned.fill(child: Opacity(opacity: closed ? 1 : 0, child: SvgPicture.string(L.faceClosed, fit: BoxFit.fill))),
-            ]);
-          },
+      _layer(L.faceOpen),
+      if (L.eyesOpen != null)
+        Positioned.fill(
+          child: ValueListenableBuilder<double>(
+            valueListenable: _t,
+            builder: (_, t, _) {
+              final phase = (t % 4.2) / 4.2;
+              final closed = t > 0 && phase > .93 && phase < .99;
+              return Transform.translate(
+                offset: _eye * k,
+                child: Stack(children: [
+                  Positioned.fill(child: Opacity(opacity: closed ? 0 : 1, child: SvgPicture.string(L.eyesOpen!, fit: BoxFit.fill))),
+                  Positioned.fill(child: Opacity(opacity: closed ? 1 : 0, child: SvgPicture.string(L.eyesClosed!, fit: BoxFit.fill))),
+                ]),
+              );
+            },
+          ),
         ),
-      ),
+      _layer(L.glasses),
       if (L.sleepy)
         ValueListenableBuilder<double>(
           valueListenable: _t,

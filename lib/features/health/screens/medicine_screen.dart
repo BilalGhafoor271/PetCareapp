@@ -97,7 +97,7 @@ class _MedicineScreenState extends State<MedicineScreen> {
       subtitle: pet == null ? null : 'For ${pet.name}',
       bottom: PPButton(_existing == null ? 'Add medicine' : 'Save', onTap: _save),
       children: [
-        PPField(label: 'Medicine name', controller: _name, hint: 'e.g. Apoquel', autofocus: _existing == null, textInputAction: TextInputAction.next),
+        PPField(label: 'Medicine name', controller: _name, hint: 'e.g. Flea tablet', autofocus: _existing == null, textInputAction: TextInputAction.next),
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('How often', style: PPText.label.copyWith(color: c.ink)),
           const SizedBox(height: 8),

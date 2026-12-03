@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'core/avatar/look_target.dart';
 import 'core/routes.dart';
 import 'core/theme/colors.dart';
 import 'core/theme/theme.dart';
@@ -38,6 +39,7 @@ class PawPilotApp extends StatelessWidget {
           darkTheme: buildTheme(PPColors.dark),
           themeMode: theme == 'dark' ? ThemeMode.dark : theme == 'light' ? ThemeMode.light : ThemeMode.system,
           home: const AppGate(),
+          builder: (context, child) => LookTracker(child: child ?? const SizedBox.shrink()), // avatars' eyes follow the pointer
           onGenerateRoute: (settings) {
             final b = routes[settings.name];
             return b == null ? null : MaterialPageRoute(builder: b, settings: settings);
@@ -48,13 +50,13 @@ class PawPilotApp extends StatelessWidget {
   }
 }
 
-/// Not signed in → Welcome. Signed in without pets → add your first pet. Otherwise → tabs.
+/// Not signed in → Log in. Signed in without pets → add your first pet. Otherwise → tabs.
 class AppGate extends StatelessWidget {
   const AppGate({super.key});
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    if (!app.signedIn) return accountRoutes[Routes.welcome]!(context);
+    if (!app.signedIn) return accountRoutes[Routes.login]!(context);
     if (!app.pets.hasPets) return accountRoutes[Routes.petBasics]!(context);
     return const MainShell();
   }

@@ -148,8 +148,7 @@ class _WeightScreenState extends State<WeightScreen> {
             }),
           ],
         ])).whenComplete(() {
-      lo.dispose();
-      hi.dispose();
+      disposeAfterSheet([lo, hi]);
     });
   }
 }

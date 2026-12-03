@@ -32,14 +32,14 @@ class _FundScreenState extends State<FundScreen> {
     }
     if (_mode == 'add') {
       m.fundDeposit(v);
-      toastPP(context, 'Added ${Fmt.money(v, cur)}');
+      toastPP(context, 'Noted: you saved ${Fmt.money(v, cur)}');
     } else {
       if (m.fundBalance <= 0) {
         toastPP(context, 'The fund is empty');
         return;
       }
       final took = m.fundWithdraw(v);
-      toastPP(context, 'Took out ${Fmt.money(took, cur)}');
+      toastPP(context, 'Noted: you used ${Fmt.money(took, cur)}');
     }
     _amount.clear();
     FocusScope.of(context).unfocus();
@@ -78,8 +78,8 @@ class _FundScreenState extends State<FundScreen> {
     final history = m.fundTimeline;
 
     return PPSubPage(
-      title: 'Emergency fund',
-      bottom: PPButton(_mode == 'add' ? 'Add to fund' : 'Take out', onTap: () => _apply()),
+      title: 'Emergency savings',
+      bottom: PPButton(_mode == 'add' ? 'Note what I saved' : 'Note what I used', onTap: () => _apply()),
       children: [
         PPCard(
           radius: 24,
@@ -88,7 +88,7 @@ class _FundScreenState extends State<FundScreen> {
             Row(children: [
               PPIconBox(PPIcons.shield, background: c.leafSoft, color: c.leaf, size: 44, radius: 14),
               const SizedBox(width: 12),
-              Expanded(child: Text('A cushion for surprise care costs.', style: PPText.text(15, weight: 600, color: c.ink2))),
+              Expanded(child: Text('Keep count of money you put aside for surprise care costs. This is only a tracker: no real money moves.', style: PPText.text(15, weight: 600, color: c.ink2))),
             ]),
             const SizedBox(height: 14),
             Text(Fmt.money(m.fundBalance, cur), style: PPText.number(36, color: c.ink)),
@@ -105,7 +105,7 @@ class _FundScreenState extends State<FundScreen> {
             ),
           ]),
         ),
-        PPSegmented<String>(options: const [('add', 'Add money'), ('use', 'Take out')], value: _mode, onChanged: (v) => setState(() => _mode = v)),
+        PPSegmented<String>(options: const [('add', 'I saved'), ('use', 'I used')], value: _mode, onChanged: (v) => setState(() => _mode = v)),
         if (_mode == 'add')
           Row(children: [
             for (var k = 0; k < quick.length; k++) ...[

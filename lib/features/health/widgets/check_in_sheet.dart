@@ -77,7 +77,7 @@ class _CheckInFormState extends State<_CheckInForm> {
       const SizedBox(height: 16),
       PPButton('Save check-in', onTap: () {
         d.note = _note.text.trim().isEmpty ? null : _note.text.trim();
-        d.by = context.appRead.account.firstName;
+        d.by = context.appRead.account.logger;
         context.appRead.health.saveLog(d);
         Navigator.pop(context, true);
         toastPP(context, 'Check-in saved');

@@ -140,3 +140,26 @@ class FootNote extends StatelessWidget {
     ),
   );
 }
+
+/// Email format check shared by Log in and Create account.
+final kEmailRe = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
+
+/// Eye button inside a password field: shows or hides the password.
+class ShowPasswordButton extends StatelessWidget {
+  const ShowPasswordButton({super.key, required this.shown, required this.onTap});
+  final bool shown;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: PPTap(
+          onTap: onTap,
+          semanticLabel: shown ? 'Hide password' : 'Show password',
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(child: Text(shown ? 'Hide' : 'Show', style: PPText.label.copyWith(color: context.pp.ink2))),
+          ),
+        ),
+      );
+}

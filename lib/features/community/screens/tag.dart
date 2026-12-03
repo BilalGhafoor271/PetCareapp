@@ -23,11 +23,10 @@ String tagPayload(Pet p, AccountStore a, PetTag tag) {
     if (tag.lost) 'I AM LOST. PLEASE HELP ME GET HOME!',
     'Pet: ${p.name} ($kind)',
     'Owner: ${a.name.isEmpty ? 'My family' : a.name}',
-    if (a.phone.isNotEmpty) 'Phone: ${a.phone}',
     'Allergies: ${p.allergies.trim().isEmpty ? 'None known' : p.allergies.trim()}',
     if (p.conditions.trim().isNotEmpty) 'Health: ${p.conditions.trim()}',
     if (tag.message.trim().isNotEmpty) 'Note: ${tag.message.trim()}',
-    'Please call my owner. Thank you!',
+    'Please message my owner in the PawPilot app. Thank you!',
     'Tag ${tag.code}',
   ].join('\n');
 }
@@ -85,9 +84,9 @@ class _TagScreenState extends State<TagScreen> {
       context,
       title: 'Mark ${p.name} as lost?',
       builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('The tag will say "${p.name} is lost". You can also alert neighbours nearby right away.', style: PPText.body.copyWith(color: ctx.pp.ink2)),
+        Text('The tag will say "${p.name} is lost". You can also make a lost post to share with people nearby.', style: PPText.body.copyWith(color: ctx.pp.ink2)),
         const SizedBox(height: 16),
-        PPButton('Mark lost and alert neighbours', onTap: () => Navigator.pop(ctx, true)),
+        PPButton('Mark lost and make a post', onTap: () => Navigator.pop(ctx, true)),
         const SizedBox(height: 8),
         PPButton('Only mark the tag', kind: PPButtonKind.secondary, onTap: () => Navigator.pop(ctx, false)),
       ]),
@@ -149,7 +148,7 @@ class _TagScreenState extends State<TagScreen> {
         Center(
           child: RepaintBoundary(
             key: _tagKey,
-            child: _PrintableTag(pet: p, tag: tag, payload: payload, phone: app.account.phone),
+            child: _PrintableTag(pet: p, tag: tag, payload: payload),
           ),
         ),
         Center(child: Text('Tag ${tag.code} · print about 3 cm wide', style: PPText.caption.copyWith(color: c.muted))),
@@ -163,13 +162,6 @@ class _TagScreenState extends State<TagScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Column(children: [
             PPListRow(divider: false, leading: PPIconBox(PPIcons.users, background: c.ground, color: c.ink2), title: 'Owner', subtitle: app.account.name.isEmpty ? 'Add your name in Settings' : app.account.name),
-            PPListRow(
-              leading: PPIconBox(PPIcons.phone, background: c.ground, color: c.ink2),
-              title: 'Phone',
-              subtitle: app.account.phone.isEmpty ? 'Add your phone in Settings so finders can call' : app.account.phone,
-              onTap: app.account.phone.isEmpty ? () => Navigator.pushNamed(context, Routes.settings) : null,
-              chevron: app.account.phone.isEmpty,
-            ),
             PPListRow(leading: PPIconBox(PPIcons.warn, background: c.amberSoft, color: c.amberText), title: 'Allergies', subtitle: p.allergies.isEmpty ? 'None known' : p.allergies),
           ]),
         ),
@@ -177,7 +169,7 @@ class _TagScreenState extends State<TagScreen> {
           label: 'Note for the finder',
           controller: _msg,
           maxLines: 2,
-          hint: 'e.g. Friendly. Please call my family.',
+          hint: 'e.g. Friendly. Please help me get home.',
           onSubmitted: (v) => app.community.setTagMessage(p.id, v),
           onChanged: (v) => app.community.tagFor(p.id).message = v,
         ),
@@ -218,11 +210,10 @@ class _TagScreenState extends State<TagScreen> {
 
 /// The printable tag preview (always light, so it prints well).
 class _PrintableTag extends StatelessWidget {
-  const _PrintableTag({required this.pet, required this.tag, required this.payload, required this.phone});
+  const _PrintableTag({required this.pet, required this.tag, required this.payload});
   final Pet pet;
   final PetTag tag;
   final String payload;
-  final String phone;
 
   @override
   Widget build(BuildContext context) {
@@ -242,12 +233,12 @@ class _PrintableTag extends StatelessWidget {
         Container(width: 22, height: 22, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFFDCE3D2), width: 4))),
         const SizedBox(height: 8),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          PetAvatar(spec: pet.avatar, size: 40, background: '#FFE6D3', animate: false, label: pet.name),
+          PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 40, background: '#FFE6D3', animate: false, label: pet.name),
           const SizedBox(width: 8),
           Flexible(child: Text(pet.name, style: PPText.display(28, color: ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
         ]),
         const SizedBox(height: 4),
-        Text(tag.lost ? 'I AM LOST · PLEASE CALL' : 'SCAN ME · PLEASE CALL', style: PPText.overline.copyWith(color: accent)),
+        Text(tag.lost ? 'I AM LOST · PLEASE SCAN' : 'SCAN ME · HELP ME HOME', style: PPText.overline.copyWith(color: accent)),
         const SizedBox(height: 10),
         QrImageView(
           data: payload,
@@ -260,7 +251,6 @@ class _PrintableTag extends StatelessWidget {
           semanticsLabel: 'QR code for ${pet.name}\'s tag',
         ),
         const SizedBox(height: 10),
-        if (phone.isNotEmpty) Text(phone, style: PPText.number(20, color: ink)),
         if (pet.allergies.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text('Allergic to ${pet.allergies.toLowerCase()}', style: PPText.text(13, weight: 800, color: const Color(0xFF7A4E00))),
@@ -271,8 +261,27 @@ class _PrintableTag extends StatelessWidget {
 }
 
 /// What a finder sees for the user's pet (a preview of the scan). Args: String petId.
+/// Finders reach the owner only through an in-app message, never by phone.
 class TagFinderScreen extends StatelessWidget {
   const TagFinderScreen({super.key});
+
+  Future<void> _message(BuildContext context, String petId, String petName, String owner) async {
+    final text = TextEditingController();
+    final ok = await showPPSheet<bool>(
+      context,
+      title: 'Message $owner',
+      builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        PPField(controller: text, autofocus: true, maxLines: 3, hint: 'e.g. I found $petName near the park. He is safe with me.'),
+        const SizedBox(height: 16),
+        PPButton('Send', onTap: () => Navigator.pop(ctx, true)),
+      ]),
+    );
+    final msg = text.text.trim();
+    disposeAfterSheet([text]);
+    if (ok != true || msg.isEmpty || !context.mounted) return;
+    context.appRead.community.tagScanned(petId, msg);
+    toastPP(context, 'Sent. Thank you for helping!');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -281,12 +290,11 @@ class TagFinderScreen extends StatelessWidget {
     final p = app.pets.byId(routeArg(context)) ?? app.pets.active;
     if (p == null) return const PPSubPage(title: 'Found a pet', children: [PPEmpty('This tag isn\'t active. An animal shelter can scan for a microchip.')]);
     final tag = app.community.tagFor(p.id);
-    final phone = app.account.phone;
     final owner = app.account.firstName == 'there' ? 'the family' : app.account.firstName;
     return PPSubPage(
       title: 'You found ${p.name}',
       subtitle: 'Preview of what finders see',
-      bottom: phone.isEmpty ? null : PPButton('Call $owner', icon: PPIcons.phone, onTap: () => callPhone(context, phone)),
+      bottom: PPButton('Message $owner', icon: PPIcons.msg, onTap: () => _message(context, p.id, p.name, owner)),
       children: [
         PPCard(
           color: tag.lost ? c.redSoft : c.leafSoft,
@@ -300,7 +308,7 @@ class TagFinderScreen extends StatelessWidget {
           radius: 26,
           padding: const EdgeInsets.all(20),
           child: Column(children: [
-            PetAvatar(spec: p.avatar, size: 140, background: colorHex(c.ground), label: p.name),
+            PetAvatar(spec: p.avatar, photo: p.photoPath, size: 140, background: colorHex(c.ground), label: p.name),
             const SizedBox(height: 10),
             Text(p.name, style: PPText.screenTitle.copyWith(color: c.ink)),
             Text([p.speciesLabel, if (p.breed.isNotEmpty) p.breed, p.sex == 'f' ? 'Female' : 'Male'].join(' · '), style: PPText.caption.copyWith(color: c.muted)),
@@ -324,8 +332,6 @@ class TagFinderScreen extends StatelessWidget {
               ),
             ]),
           ),
-        if (phone.isNotEmpty)
-          PPButton('Text $owner', kind: PPButtonKind.outline, icon: PPIcons.msg, onTap: () => smsPhone(context, phone, 'Hi! I found ${p.name}. I\'m at ')),
         PPButton('Send my location', kind: PPButtonKind.secondary, icon: PPIcons.pin, onTap: () {
           app.community.tagScanned(p.id, 'Shared location: near Maple Street park');
           toastPP(context, 'Sent. Thank you!');

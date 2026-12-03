@@ -111,60 +111,18 @@ class InboxScreen extends StatelessWidget {
         ),
       );
     }
-    for (final m in local.family) {
-      if (m.status == 'pending') {
-        out.add(
-          _Note(
-            id: 'fam-wait:${m.id}',
-            title: 'Invite sent to ${m.name.split(' ').first}',
-            text: 'Waiting for them to join.',
-            when: m.since,
-            icon: PPIcons.users,
-            kind: 'family',
-            route: Routes.family,
-          ),
-        );
-      } else if (now.difference(m.since).inDays < 7) {
-        out.add(
-          _Note(
-            id: 'fam-join:${m.id}',
-            title: '${m.name.split(' ').first} joined your family',
-            text: 'They can now see your pets and reminders.',
-            when: m.since,
-            icon: PPIcons.users,
-            kind: 'family',
-            route: Routes.family,
-          ),
-        );
-      }
-    }
-    if (a.plusUntil != null) {
-      final days = Fmt.daysUntil(a.plusUntil!);
-      if (a.plusStatus == 'active' && days <= 7 && days >= 0) {
-        out.add(
-          _Note(
-            id: 'plus-renew:${isoDate(a.plusUntil!)}',
-            title: 'Plus renews ${Fmt.dayLabel(a.plusUntil!)}',
-            text: 'Nothing to do. Cancel any time in Settings.',
-            when: now.subtract(const Duration(hours: 5)),
-            icon: PPIcons.star,
-            kind: 'money',
-            route: Routes.plus,
-          ),
-        );
-      } else if (a.plusStatus == 'cancelled' && days >= 0) {
-        out.add(
-          _Note(
-            id: 'plus-end:${isoDate(a.plusUntil!)}',
-            title: 'Plus ends ${Fmt.date(a.plusUntil!)}',
-            text: 'Turn renewal back on to keep family sharing for 5.',
-            when: now.subtract(const Duration(hours: 6)),
-            icon: PPIcons.star,
-            kind: 'money',
-            route: Routes.plus,
-          ),
-        );
-      }
+    for (final m in local.family.where((m) => now.difference(m.since).inDays < 7)) {
+      out.add(
+        _Note(
+          id: 'fam-join:${m.id}',
+          title: '${m.name.split(' ').first} was added',
+          text: 'They can pick their name when doing check-ins.',
+          when: m.since,
+          icon: PPIcons.users,
+          kind: 'family',
+          route: Routes.family,
+        ),
+      );
     }
     out.sort((x, y) => y.when.compareTo(x.when));
     return out;

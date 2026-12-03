@@ -227,6 +227,16 @@ Future<bool> confirmPP(BuildContext context, {required String title, String? mes
   return r ?? false;
 }
 
+/// Dispose text controllers used in a bottom sheet, after its closing animation has finished
+/// (disposing straight away crashes the fields that are still animating out).
+void disposeAfterSheet(List<TextEditingController> controllers) {
+  Future.delayed(const Duration(seconds: 1), () {
+    for (final c in controllers) {
+      c.dispose();
+    }
+  });
+}
+
 void toastPP(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
