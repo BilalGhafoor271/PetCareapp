@@ -19,6 +19,7 @@ class Pet {
     this.insurer = '',
     this.policy = '',
     this.gotchaDay,
+    this.photoPath,
     AvatarSpec? avatar,
   }) : avatar = avatar ?? AvatarSpec.forSpecies(species);
 
@@ -36,6 +37,9 @@ class Pet {
   String policy;
   DateTime? gotchaDay; // adoption anniversary
   AvatarSpec avatar;
+
+  /// A real photo of the pet, saved in the app's own folder on this phone (null = use the cartoon [avatar]).
+  String? photoPath;
 
   String get speciesLabel => kSpeciesLabels[species] ?? species;
 
@@ -66,6 +70,7 @@ class Pet {
         'policy': policy,
         'gotchaDay': gotchaDay?.toIso8601String(),
         'avatar': avatar.toJson(),
+        'photo': photoPath,
       };
 
   factory Pet.fromJson(Map<String, dynamic> j) => Pet(
@@ -82,6 +87,7 @@ class Pet {
         insurer: j['insurer'] ?? '',
         policy: j['policy'] ?? '',
         gotchaDay: j['gotchaDay'] == null ? null : DateTime.tryParse(j['gotchaDay']),
+        photoPath: j['photo'] as String?,
         avatar: AvatarSpec.fromJson((j['avatar'] as Map?)?.cast<String, dynamic>()),
       );
 }

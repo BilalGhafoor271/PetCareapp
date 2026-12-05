@@ -39,7 +39,7 @@ class NotificationsScreen extends StatelessWidget {
       gap: 12,
       children: [
         PPEnter(
-          child: Text('Choose what PawPilot reminds you about.', style: PPText.body.copyWith(color: c.ink2)),
+          child: Text('Choose what Petlee reminds you about.', style: PPText.body.copyWith(color: c.ink2)),
         ),
         PPEnter(
           index: 1,
@@ -63,12 +63,8 @@ class NotificationsScreen extends StatelessWidget {
               ],
             ),
           ),
-        PPEnter(
-          index: 4,
-          child: PPSwitchRow(label: 'Community', subtitle: 'Lost pets nearby and replies to you', value: a.notifyCommunity, onChanged: (v) => a.set((x) => x.notifyCommunity = v)),
-        ),
         const SizedBox(height: 4),
-        const FootNote('Reminders are made on this phone. Nothing is sent to a server.'),
+        const FootNote('Reminders pop up on this phone, even when Petlee is closed. Nothing is sent to a server.'),
       ],
     );
   }
@@ -89,22 +85,18 @@ class AiSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = context.app.account;
     return PPSubPage(
-      title: 'PawPilot AI',
+      title: 'Petlee AI',
       gap: 12,
       children: [
         PPEnter(
           child: PPAiNote(
             title: 'RUNS ON YOUR PHONE',
-            child: const Text('Everything the AI does happens on this phone. Your questions, photos and pet details are never sent anywhere. It even works offline.'),
+            child: const Text('Everything the AI does happens on this phone. Your questions and pet details are never sent anywhere. It even works offline.'),
           ),
         ),
         PPEnter(
           index: 1,
           child: PPSwitchRow(label: 'AI memory', subtitle: 'Remember facts from chats, like allergies', value: a.aiMemory, onChanged: (v) => a.set((x) => x.aiMemory = v)),
-        ),
-        PPEnter(
-          index: 2,
-          child: PPSwitchRow(label: 'Photo analysis', subtitle: 'Let the AI look at photos you choose', value: a.aiPhotos, onChanged: (v) => a.set((x) => x.aiPhotos = v)),
         ),
         const SizedBox(height: 6),
         PPEnter(
@@ -112,7 +104,7 @@ class AiSettingsScreen extends StatelessWidget {
           child: PPButton('Clear AI history', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 52, onTap: () => _clear(context)),
         ),
         const SizedBox(height: 4),
-        const FootNote('AI guidance is not a diagnosis. If something looks serious, the AI will tell you.'),
+        const FootNote('This is general guidance, not a diagnosis. If something looks serious, the app will tell you.'),
       ],
     );
   }
@@ -182,7 +174,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     setState(() => _exporting = true);
     final app = context.appRead;
     final data = <String, dynamic>{
-      'app': 'PawPilot',
+      'app': 'Petlee',
       'exported': DateTime.now().toIso8601String(),
       'account': app.currentAccount,
       for (final s in app.stores) s.storeKey: s.toJson(),
@@ -196,12 +188,12 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(f.path, mimeType: 'application/json')],
-          subject: 'My PawPilot data',
-          title: 'My PawPilot data',
+          subject: 'My Petlee data',
+          title: 'My Petlee data',
         ),
       );
     } catch (_) {
-      await SharePlus.instance.share(ShareParams(text: json, subject: 'My PawPilot data'));
+      await SharePlus.instance.share(ShareParams(text: json, subject: 'My Petlee data'));
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -210,7 +202,6 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final a = context.app.account;
     return PPSubPage(
       title: 'Privacy and data',
       gap: 12,
@@ -224,23 +215,11 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
                 PPIcon(PPIcons.lock, size: 20, color: c.leaf),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text('Your data lives on this phone. PawPilot has no servers and never sells or shares it.', style: PPText.text(15, weight: 600, height: 21, color: c.ink)),
+                  child: Text('Your data lives on this phone. Petlee has no servers and never sells or shares it.', style: PPText.text(15, weight: 600, height: 21, color: c.ink)),
                 ),
               ],
             ),
           ),
-        ),
-        PPEnter(
-          index: 1,
-          child: PPSwitchRow(label: 'Share with family', subtitle: 'People you invite see your pets', value: a.shareWithFamily, onChanged: (v) => a.set((x) => x.shareWithFamily = v)),
-        ),
-        PPEnter(
-          index: 2,
-          child: PPSwitchRow(label: 'Usage stats', subtitle: 'Anonymous counts to improve the app', value: a.analytics, onChanged: (v) => a.set((x) => x.analytics = v)),
-        ),
-        PPEnter(
-          index: 3,
-          child: PPSwitchRow(label: 'Tips and offers', subtitle: 'Occasional pet care tips', value: a.marketing, onChanged: (v) => a.set((x) => x.marketing = v)),
         ),
         const SizedBox(height: 6),
         PPEnter(

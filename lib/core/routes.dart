@@ -7,8 +7,9 @@ class Routes {
   Routes._();
 
   // ---------------------------------------------------------------- account (features/account)
-  static const welcome = '/welcome';
+  static const login = '/login'; // first screen when signed out
   static const signUp = '/signup';
+  static const forgotPassword = '/forgot-password'; // args: String? email
   static const petBasics = '/pet-basics'; // args: String? petId (null = add a new pet)
   static const studio = '/studio'; // args: String petId (or null during onboarding = draft pet)
   static const reveal = '/reveal'; // args: String petId
@@ -18,8 +19,6 @@ class Routes {
   static const aiSettings = '/settings/ai';
   static const region = '/settings/region';
   static const privacy = '/settings/privacy';
-  static const plus = '/plus';
-  static const payments = '/payments';
   static const legal = '/legal'; // args: 'terms' | 'privacy'
   static const search = '/search';
   static const inbox = '/inbox';
@@ -38,6 +37,7 @@ class Routes {
   static const expense = '/money/expense'; // args: String? expenseId (null = add)
   static const fund = '/money/fund'; // emergency fund: add / withdraw / goal
   static const budget = '/money/budget';
+  static const bill = '/money/bill'; // explain a clinic bill (photo, PDF or pasted text)
 
   // ---------------------------------------------------------------- community (features/community)
   static const room = '/community/room'; // args: String roomId
@@ -45,13 +45,9 @@ class Routes {
   static const lostDetail = '/community/lost'; // args: String lostId
   static const reportLost = '/community/report-lost'; // args: 'lost' | 'found'
   static const adoptDetail = '/community/adopt'; // args: String adoptId
+  static const breedDetail = '/community/breed'; // args: String breedListingId
   static const messages = '/messages';
   static const thread = '/messages/thread'; // args: String threadId
-  static const sitters = '/sitters';
-  static const sitter = '/sitters/profile'; // args: String sitterId
-  static const sitterBook = '/sitters/book'; // args: String sitterId
-  static const sitterJob = '/sitters/job'; // args: String jobId
-  static const sitterApply = '/sitters/apply';
   static const tag = '/tag'; // lost-pet QR tag, args: String petId
   static const tagFinder = '/tag/finder'; // what a finder sees, args: String petId
 
@@ -65,7 +61,5 @@ class Routes {
   static const guide = '/ai/guide'; // args: String guideId
   static const sos = '/ai/sos';
   static const food = '/ai/food'; // food safety checker
-  static const photoScan = '/ai/photo';
-  static const carePlan = '/ai/care-plan';
   static const aiHistory = '/ai/history';
 }

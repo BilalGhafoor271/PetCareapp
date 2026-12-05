@@ -8,7 +8,7 @@ import '../../../data/repo.dart';
 import '../money_store.dart';
 import '../widgets/money_widgets.dart';
 
-/// Add or edit an expense. Route args: String? expenseId (null = add).
+/// Add or edit an expense. Route args: String? expenseId (null = add, 'new:' + category = add in that category).
 class ExpenseScreen extends StatefulWidget {
   const ExpenseScreen({super.key});
   @override
@@ -32,7 +32,9 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     if (_ready) return;
     _ready = true;
     final app = context.appRead;
-    final id = ModalRoute.of(context)?.settings.arguments as String?;
+    final arg = ModalRoute.of(context)?.settings.arguments as String?;
+    final id = arg != null && arg.startsWith('new:') ? null : arg;
+    if (arg != null && arg.startsWith('new:')) _cat = arg.substring(4);
     _editing = app.money.expense(id);
     final e = _editing;
     if (e != null) {

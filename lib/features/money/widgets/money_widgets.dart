@@ -32,7 +32,17 @@ String expCatLabel(String key) => expCats()[key] ?? 'Other';
   };
 }
 
-/// Letter box for an expense category ("F" for Food...).
+/// Icon for an expense category.
+String catIcon(String cat) => switch (cat) {
+      'food' => PPIcons.food,
+      'vet' => PPIcons.heart,
+      'meds' => PPIcons.pill,
+      'grooming' => PPIcons.paw,
+      'insurance' => PPIcons.shield,
+      _ => PPIcons.receipt,
+    };
+
+/// Icon box for an expense category.
 class CatBox extends StatelessWidget {
   const CatBox(this.cat, {super.key, this.size = 40});
   final String cat;
@@ -45,7 +55,7 @@ class CatBox extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(13)),
-      child: Text(expCatLabel(cat).substring(0, 1), style: PPText.text(14, weight: 800, color: fg)),
+      child: PPIcon(catIcon(cat), size: size * .5, color: fg),
     );
   }
 }

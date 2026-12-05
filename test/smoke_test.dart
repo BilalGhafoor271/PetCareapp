@@ -27,7 +27,7 @@ void main() {
     await app.init();
     await app.startDemo();
     app.account.theme = dark ? 'dark' : 'light';
-    await t.pumpWidget(PawPilotApp(services: app));
+    await t.pumpWidget(PetleeApp(services: app));
     await t.pump(const Duration(seconds: 2));
   }
 
@@ -57,10 +57,10 @@ void main() {
       Routes.lostDetail: first(() => c.openLost().first.id),
       Routes.reportLost: 'lost',
       Routes.adoptDetail: first(() => c.adopt.first.id),
+      Routes.breedDetail: first(() => c.breeding.first.id),
       Routes.thread: first(() => c.sortedThreads.first.id),
-      Routes.sitter: first(() => c.sitters.first.id),
-      Routes.sitterBook: first(() => c.sitters.first.id),
-      Routes.sitterJob: first(() => c.liveJob?.id ?? c.jobs.first.id),
+
+
       Routes.tag: pet,
       Routes.tagFinder: pet,
       Routes.triage: first(() => app.ai.history(pet).first.id),
@@ -72,11 +72,14 @@ void main() {
 
   Future<List<String>> visitAll(WidgetTester t) async {
     final problems = <String>[];
-    final vetWord = RegExp(r'\bvets?\b|veterinar|clinic', caseSensitive: false);
+    // Removed features must not show up anywhere: vets, sitters, Plus and payments.
+    final vetWord = RegExp(r'\bvets?\b|veterinar|clinic|sitters?\b|Petlee Plus|payments?\b|photo check|care plan|AI ·|· AI\b|AI check|AI guidance|Family sharing|Invite someone|Demo:|Usage stats|Tips and offers', caseSensitive: false);
     void noVet(String where) {
       for (final e in find.byType(RichText).evaluate()) {
         final txt = (e.widget as RichText).text.toPlainText();
-        if (vetWord.hasMatch(txt)) problems.add('$where shows vet text: "$txt"');
+        // The bill explainer may say "clinic" (bills come from clinics); everything else still may not.
+        final allowed = where.startsWith(Routes.bill) && !vetWord.hasMatch(txt.replaceAll(RegExp('clinic', caseSensitive: false), ''));
+        if (vetWord.hasMatch(txt) && !allowed) problems.add('$where shows removed-feature text: "$txt"');
       }
       for (final e in find.byType(EditableText).evaluate()) {
         final hint = (e.widget as EditableText).controller.text;
@@ -111,8 +114,8 @@ void main() {
     }
 
     final args = routeArgs();
-    for (final name in PawPilotApp.routes.keys) {
-      if (name == Routes.welcome) continue;
+    for (final name in PetleeApp.routes.keys) {
+      if (name == Routes.login) continue;
       nav.pushNamed(name, arguments: args[name]);
       for (var i = 0; i < 9; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -145,13 +148,13 @@ void main() {
     expect(p, isEmpty, reason: p.join('\n'));
   });
 
-  testWidgets('welcome screen renders signed out', (t) async {
+  testWidgets('login screen renders signed out', (t) async {
     t.view.physicalSize = const Size(1170, 2532);
     t.view.devicePixelRatio = 3;
     SharedPreferences.setMockInitialValues({});
     app = AppServices();
     await app.init();
-    await t.pumpWidget(PawPilotApp(services: app));
+    await t.pumpWidget(PetleeApp(services: app));
     await t.pump(const Duration(seconds: 2));
     expect(t.takeException(), isNull);
   });

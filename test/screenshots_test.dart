@@ -53,8 +53,8 @@ void main() {
       });
     }
 
-    await t.pumpWidget(RepaintBoundary(key: key, child: PawPilotApp(services: app)));
-    await shot('00_welcome');
+    await t.pumpWidget(RepaintBoundary(key: key, child: PetleeApp(services: app)));
+    await shot('00_login');
     await t.runAsync(() => app.startDemo());
     await t.pump();
     final nav = t.state<NavigatorState>(find.byType(Navigator).first);
@@ -72,7 +72,6 @@ void main() {
       ('14_settings', Routes.settings, null),
       ('15_studio', Routes.studio, pet),
       ('17_tag', Routes.tag, pet),
-      ('18_sitters', Routes.sitters, null),
       ('19_food', Routes.food, null),
     ]) {
       nav.pushNamed(route, arguments: arg);

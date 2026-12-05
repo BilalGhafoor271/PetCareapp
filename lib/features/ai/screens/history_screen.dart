@@ -7,7 +7,7 @@ import '../../../data/app_services.dart';
 import '../ai_store.dart';
 import '../widgets/ai_widgets.dart';
 
-/// Saved AI checks for the active pet. Tap to reopen; long-press to delete.
+/// Saved past checks for the active pet. Tap to reopen; long-press to delete.
 class AiHistoryScreen extends StatelessWidget {
   const AiHistoryScreen({super.key});
 
@@ -33,7 +33,7 @@ class AiHistoryScreen extends StatelessWidget {
     final pet = app.pets.active;
     final list = pet == null ? <AiCheck>[] : app.ai.history(pet.id);
     return PPSubPage(
-      title: 'AI checks',
+      title: 'Past checks',
       subtitle: pet == null ? null : 'About ${pet.name}',
       bottom: PPButton('New symptom check', onTap: () => Navigator.pushNamed(context, Routes.symptomCheck)),
       children: [

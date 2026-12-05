@@ -270,7 +270,7 @@ class SosScreen extends StatelessWidget {
           }),
         ]),
         PPButton('All first-aid guides', kind: PPButtonKind.secondary, onTap: () => Navigator.pushNamed(context, Routes.firstAid)),
-        const AiDisclaimer(text: 'Numbers open your phone app. Nothing is sent online by PawPilot.'),
+        const AiDisclaimer(text: 'Numbers open your phone app. Nothing is sent online by Petlee.'),
       ],
     );
   }

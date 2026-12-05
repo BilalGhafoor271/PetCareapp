@@ -1,6 +1,6 @@
 import 'repo.dart';
 
-/// The signed-in person, app preferences, region/units, PawPilot Plus and AI settings.
+/// The signed-in person, app preferences, region/units and AI settings.
 /// (Lives under the account key like every store; the *current* account email is kept by AppServices.)
 class AccountStore extends Repo {
   @override
@@ -24,23 +24,22 @@ class AccountStore extends Repo {
 
   // privacy
   bool shareWithFamily = true;
+  List<String> helpers = []; // first names of family and helpers on this phone
+  String loggedBy = ''; // who is doing check-ins right now (owner when empty)
   bool analytics = false;
   bool marketing = false;
 
-  // PawPilot Plus
-  String plusStatus = 'none'; // 'none' | 'active' | 'cancelled'
-  DateTime? plusUntil;
-  double plusPrice = 6.99;
 
   // AI runs fully on the device (no network APIs).
   bool aiMemory = true; // remember facts from chats
-  bool aiPhotos = true;
 
   // gamification shown on Home
   int bondLevel = 1;
 
-  bool get plus => plusStatus == 'active' || (plusUntil != null && plusUntil!.isAfter(DateTime.now()));
   String get firstName => name.trim().isEmpty ? 'there' : name.trim().split(' ').first;
+  /// The name saved on check-ins: the chosen helper, or the owner.
+  String get logger => loggedBy.isNotEmpty && helpers.contains(loggedBy) ? loggedBy : firstName;
+
   String get initial => name.trim().isEmpty ? (email.isEmpty ? '?' : email[0].toUpperCase()) : name.trim()[0].toUpperCase();
 
   void set(void Function(AccountStore a) change) {
@@ -58,10 +57,10 @@ class AccountStore extends Repo {
     notifyReminders = notifyDailyCheckIn = notifyCommunity = true;
     checkInTime = '19:00';
     shareWithFamily = true;
+    helpers = [];
+    loggedBy = '';
     analytics = marketing = false;
-    plusStatus = 'none';
-    plusUntil = null;
-    aiMemory = aiPhotos = true;
+    aiMemory = true;
     bondLevel = 1;
   }
 
@@ -70,9 +69,8 @@ class AccountStore extends Repo {
         'email': email, 'name': name, 'phone': phone, 'createdAt': createdAt?.toIso8601String(),
         'region': region, 'weightUnit': weightUnit, 'theme': theme,
         'notifyReminders': notifyReminders, 'notifyDailyCheckIn': notifyDailyCheckIn, 'checkInTime': checkInTime, 'notifyCommunity': notifyCommunity,
-        'shareWithFamily': shareWithFamily, 'analytics': analytics, 'marketing': marketing,
-        'plusStatus': plusStatus, 'plusUntil': plusUntil?.toIso8601String(), 'plusPrice': plusPrice,
-        'aiMemory': aiMemory, 'aiPhotos': aiPhotos,
+        'shareWithFamily': shareWithFamily, 'helpers': helpers, 'loggedBy': loggedBy, 'analytics': analytics, 'marketing': marketing,
+        'aiMemory': aiMemory,
         'bondLevel': bondLevel,
       };
 
@@ -90,24 +88,21 @@ class AccountStore extends Repo {
     checkInTime = j['checkInTime'] ?? '19:00';
     notifyCommunity = j['notifyCommunity'] ?? true;
     shareWithFamily = j['shareWithFamily'] ?? true;
+    helpers = ((j['helpers'] as List?) ?? const []).cast<String>().toList();
+    loggedBy = j['loggedBy'] ?? '';
     analytics = j['analytics'] ?? false;
     marketing = j['marketing'] ?? false;
-    plusStatus = j['plusStatus'] ?? 'none';
-    plusUntil = j['plusUntil'] == null ? null : DateTime.tryParse(j['plusUntil']);
-    plusPrice = (j['plusPrice'] as num?)?.toDouble() ?? 6.99;
     aiMemory = j['aiMemory'] ?? true;
-    aiPhotos = j['aiPhotos'] ?? true;
     bondLevel = j['bondLevel'] ?? 1;
   }
 
   @override
   void seedDemo(Object services) {
     name = 'Sara';
+    helpers = ['Ali', 'Mom'];
     email = 'sara@example.com';
     phone = '(555) 010-7788';
     createdAt = DateTime.now().subtract(const Duration(days: 400));
-    plusStatus = 'active';
-    plusUntil = DateTime.now().add(const Duration(days: 20));
     bondLevel = 7;
     save();
   }

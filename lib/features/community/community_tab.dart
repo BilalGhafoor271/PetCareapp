@@ -5,10 +5,11 @@ import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
 import 'community_store.dart';
+import 'screens/breeding.dart';
 import 'widgets/common.dart';
 import 'widgets/post_card.dart';
 
-/// Community tab (design "Community"): Rooms · Lost & found · Adopt, with a messages button.
+/// Community tab: Lost & found · Adopt · Breeding · Chat, with a messages button.
 class CommunityTab extends StatefulWidget {
   const CommunityTab({super.key});
   @override
@@ -16,16 +17,17 @@ class CommunityTab extends StatefulWidget {
 }
 
 class _CommunityTabState extends State<CommunityTab> {
-  String _seg = 'rooms';
+  String _seg = 'lost';
 
   @override
   Widget build(BuildContext context) {
     final store = context.app.community;
     final unread = store.unreadMessages;
     final body = switch (_seg) {
-      'lost' => _LostSection(store: store),
       'adopt' => _AdoptSection(store: store),
-      _ => _RoomsSection(store: store, onViewLost: () => setState(() => _seg = 'lost')),
+      'breed' => BreedSection(store: store),
+      'rooms' => _RoomsSection(store: store),
+      _ => _LostSection(store: store),
     };
     return PPTabPage(
       title: 'Community',
@@ -33,7 +35,8 @@ class _CommunityTabState extends State<CommunityTab> {
         PPIconButton(PPIcons.msg, label: unread > 0 ? 'Messages, $unread unread' : 'Messages', badge: unread > 0, onTap: () => Navigator.pushNamed(context, Routes.messages)),
       ],
       children: [
-        PPSegmented<String>(options: const [('rooms', 'Rooms'), ('lost', 'Lost & found'), ('adopt', 'Adopt')], value: _seg, fontSize: 14, onChanged: (v) => setState(() => _seg = v)),
+        PPSegmented<String>(options: const [('lost', 'Lost & found'), ('adopt', 'Adopt'), ('breed', 'Breeding'), ('rooms', 'Chat')], value: _seg, fontSize: 13, onChanged: (v) => setState(() => _seg = v)),
+        const SampleNote(),
         KeyedSubtree(key: ValueKey(_seg), child: PPEnter(child: body)),
       ],
     );
@@ -43,44 +46,14 @@ class _CommunityTabState extends State<CommunityTab> {
 // ------------------------------------------------------------------ Rooms
 
 class _RoomsSection extends StatelessWidget {
-  const _RoomsSection({required this.store, required this.onViewLost});
+  const _RoomsSection({required this.store});
   final CommunityStore store;
-  final VoidCallback onViewLost;
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final urgent = store.nearbyLost(limit: 1).where((l) => l.isLost).firstOrNull;
-    final live = store.liveJob;
     final rooms = store.rooms.toList()..sort((a, b) => (b.joined ? 1 : 0).compareTo(a.joined ? 1 : 0));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (urgent != null) ...[
-        _LostBanner(l: urgent, onView: () => Navigator.pushNamed(context, Routes.lostDetail, arguments: urgent.id), onAll: onViewLost),
-        const SizedBox(height: 16),
-      ],
-      if (live != null) ...[
-        _LiveJobCard(job: live, store: store),
-        const SizedBox(height: 16),
-      ],
-      Row(children: [
-        Expanded(child: _Shortcut(icon: PPIcons.house, title: 'Sitters', sub: 'Walkers near you', bg: c.skySoft, fg: c.skyText, onTap: () => Navigator.pushNamed(context, Routes.sitters))),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _Shortcut(
-            icon: PPIcons.tag,
-            title: 'Pet tag',
-            sub: 'QR for the collar',
-            bg: c.leafSoft,
-            fg: c.leaf,
-            onTap: () {
-              final p = context.appRead.pets.active;
-              if (p == null) return toastPP(context, 'Add a pet first');
-              Navigator.pushNamed(context, Routes.tag, arguments: p.id);
-            },
-          ),
-        ),
-      ]),
-      const SizedBox(height: 22),
       const PPSectionHeader('Your rooms'),
       const SizedBox(height: 10),
       SizedBox(
@@ -102,94 +75,6 @@ class _RoomsSection extends StatelessWidget {
       ],
       Text('Be kind. Tips from other owners are not medical advice.', textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted)),
     ]);
-  }
-}
-
-class _LostBanner extends StatelessWidget {
-  const _LostBanner({required this.l, required this.onView, required this.onAll});
-  final LostPet l;
-  final VoidCallback onView, onAll;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    return PPCard(
-      color: c.redSoft,
-      padding: const EdgeInsets.all(14),
-      onTap: onView,
-      semanticLabel: 'Lost near you: ${l.name}',
-      child: Row(children: [
-        Ping(child: OtherPetAvatar(l.avatar, size: 56, background: c.surface, label: '${l.name}, missing ${speciesLabel(l.species).toLowerCase()}')),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('LOST NEAR YOU · ${distLabel(context, l.distKm).toUpperCase()}', style: PPText.overline.copyWith(color: c.redText)),
-            Text(l.name, style: PPText.bodyStrong.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text('Last seen ${l.area}, ${Fmt.ago(l.when)}', style: PPText.caption.copyWith(color: c.redText), maxLines: 1, overflow: TextOverflow.ellipsis),
-          ]),
-        ),
-        const SizedBox(width: 8),
-        PPPillButton('View', background: c.surface, color: c.redText, height: 40, onTap: onView),
-      ]),
-    );
-  }
-}
-
-class _LiveJobCard extends StatelessWidget {
-  const _LiveJobCard({required this.job, required this.store});
-  final SitterJob job;
-  final CommunityStore store;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    final s = store.sitter(job.sitterId);
-    final last = job.updates.firstOrNull;
-    return PPCard(
-      onTap: () => Navigator.pushNamed(context, Routes.sitterJob, arguments: job.id),
-      semanticLabel: 'Live booking with ${s?.name ?? 'your sitter'}',
-      padding: const EdgeInsets.all(14),
-      child: Row(children: [
-        PersonAvatar(s?.initials ?? '?', color: s == null ? c.leaf : hexColor(s.color), size: 48),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Container(width: 8, height: 8, decoration: BoxDecoration(color: c.leaf, shape: BoxShape.circle)),
-              const SizedBox(width: 6),
-              Text('HAPPENING NOW', style: PPText.overline.copyWith(color: c.leaf)),
-            ]),
-            Text('${s?.firstName ?? 'Sitter'} with ${job.petNames}', style: PPText.bodyStrong.copyWith(color: c.ink)),
-            if (last != null) Text(last.text, style: PPText.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
-          ]),
-        ),
-        PPIcon(PPIcons.chev, size: 18, color: c.muted),
-      ]),
-    );
-  }
-}
-
-class _Shortcut extends StatelessWidget {
-  const _Shortcut({required this.icon, required this.title, required this.sub, required this.bg, required this.fg, required this.onTap});
-  final String icon, title, sub;
-  final Color bg, fg;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    return PPCard(
-      onTap: onTap,
-      semanticLabel: title,
-      padding: const EdgeInsets.all(14),
-      child: Row(children: [
-        PPIconBox(icon, background: bg, color: fg),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: PPText.bodyStrong.copyWith(color: c.ink)),
-            Text(sub, style: PPText.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
-          ]),
-        ),
-      ]),
-    );
   }
 }
 
@@ -283,7 +168,7 @@ class _LostSectionState extends State<_LostSection> {
         PPTap(
           onTap: () => Navigator.pushNamed(context, Routes.tag, arguments: pet.id),
           semanticLabel: '${pet.name}\'s QR tag',
-          child: Text('${pet.name}\'s QR tag lets anyone who finds ${pet.sex == 'f' ? 'her' : 'him'} call you in one tap.',
+          child: Text('${pet.name}\'s QR tag lets anyone who finds ${pet.sex == 'f' ? 'her' : 'him'} message you in Petlee.',
               textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted, decoration: TextDecoration.underline, decorationColor: c.line)),
         ),
     ]);

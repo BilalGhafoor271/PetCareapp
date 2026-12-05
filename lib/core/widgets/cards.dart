@@ -66,7 +66,7 @@ class PPBadge extends StatelessWidget {
   factory PPBadge.ok(BuildContext c, String t) => PPBadge(t, background: c.pp.leafSoft, color: c.pp.leaf);
   factory PPBadge.warn(BuildContext c, String t) => PPBadge(t, background: c.pp.amberSoft, color: c.pp.amberText);
   factory PPBadge.urgent(BuildContext c, String t) => PPBadge(t, background: c.pp.redSoft, color: c.pp.redText);
-  factory PPBadge.ai(BuildContext c, String t) => PPBadge(t, background: c.pp.skySoft, color: c.pp.skyText, icon: PPIcons.spark);
+  factory PPBadge.ai(BuildContext c, String t) => PPBadge(t, background: c.pp.skySoft, color: c.pp.skyText, );
   factory PPBadge.next(BuildContext c, String t) => PPBadge(t, background: c.pp.tanSoft, color: c.pp.tanText);
 
   @override
@@ -166,13 +166,12 @@ class PPAiNote extends StatelessWidget {
       color: c.skySoft,
       onTap: onTap,
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (title == null) ...[PPIcon(PPIcons.spark, size: 18, color: c.skyText), const SizedBox(width: 10)],
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (title != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Row(children: [PPIcon(PPIcons.spark, size: 14, color: c.skyText), const SizedBox(width: 6), Text(title!, style: PPText.overline.copyWith(color: c.skyText))]),
+                child: Text(title!, style: PPText.overline.copyWith(color: c.skyText)),
               ),
             DefaultTextStyle(style: PPText.text(14, height: 20, color: c.ink), child: child),
           ]),

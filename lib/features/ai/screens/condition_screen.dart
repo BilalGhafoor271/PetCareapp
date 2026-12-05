@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
+import '../../../engine/allergy.dart';
 import '../../../engine/symptom_engine.dart';
 import '../widgets/ai_widgets.dart';
 
@@ -25,12 +26,12 @@ class ConditionScreen extends StatelessWidget {
     final emergency = cond.urgency == 'emergency';
     final otc = emergency ? const <String>[] : cond.otc(species);
     final symptoms = cond.symptoms.isEmpty ? cond.quickSymptoms : cond.symptoms;
-    final care = cond.homeCare.isEmpty ? cond.quickSteps : cond.homeCare;
+    final care = safeLines(cond.homeCare.isEmpty ? cond.quickSteps : cond.homeCare, pet?.allergies ?? '', pet?.name ?? 'your pet');
     final prevent = cond.prevention.isEmpty ? cond.quickPrevent : cond.prevention;
 
     return PPSubPage(
       title: cond.shortName,
-      subtitle: 'AI health library',
+      subtitle: 'Health library',
       bottom: emergency
           ? PPButton('Get help now (SOS)', icon: PPIcons.alarm, onTap: () => Navigator.pushNamed(context, Routes.sos))
           : PPButton('Check ${pet?.name ?? 'my pet'}\'s symptoms', onTap: () => Navigator.pushNamed(context, Routes.symptomCheck, arguments: cond.quickSymptoms.take(2).toList())),

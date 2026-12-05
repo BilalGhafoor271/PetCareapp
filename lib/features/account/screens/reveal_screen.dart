@@ -199,7 +199,7 @@ class _RevealScreenState extends State<RevealScreen> with TickerProviderStateMix
                         bold: next == null ? null : Fmt.date(next.due),
                       ),
                       const SizedBox(height: 12),
-                      _InfoLine(icon: PPIcons.spark, iconColor: const Color(0xFF8FC2F5), iconBg: const Color(0x2E8FC2F5), text: "PawPilot AI now knows ${pet.name}'s age, weight and breed"),
+                      _InfoLine(icon: PPIcons.paw, iconColor: const Color(0xFF8FC2F5), iconBg: const Color(0x2E8FC2F5), text: "Petlee AI now knows ${pet.name}'s age, weight and breed"),
                     ],
                   ),
                 ),

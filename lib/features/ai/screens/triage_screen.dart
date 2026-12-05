@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
+import '../../../engine/allergy.dart';
 import '../../../engine/symptom_engine.dart';
 import '../../../engine/triage.dart';
 import '../widgets/ai_widgets.dart';
@@ -52,15 +53,18 @@ class _TriageScreenState extends State<TriageScreen> {
     final guides = [for (final id in r.guideIds) ?AppGuides.get(e, id)];
 
     // "Do this now": first-aid guide steps when flagged, otherwise the short home steps.
-    final now = emergency && guides.isNotEmpty
+    // Food advice is made safe for the pet's allergies (e.g. no chicken for a chicken-allergic dog).
+    final allergies = context.app.pets.pets.where((p) => p.name == name).firstOrNull?.allergies ?? '';
+    final rawNow = emergency && guides.isNotEmpty
         ? (guides.first['steps'] as List).cast<String>().take(3).toList()
         : (top?.quickSteps.isNotEmpty == true ? top!.quickSteps : r.homeSteps.take(3).toList());
-    final homeCare = top == null ? r.homeSteps : top.homeCare.where((s) => !now.contains(s)).toList();
+    final now = safeLines(rawNow, allergies, name);
+    final homeCare = safeLines(top == null ? r.homeSteps : top.homeCare.where((s) => !rawNow.contains(s)), allergies, name);
     final otc = (emergency || top == null) ? const <String>[] : top.otc(species);
 
     return PPSubPage(
       title: 'Symptom check',
-      subtitle: 'About $name · AI',
+      subtitle: 'About $name',
       bottom: emergency
           ? PPButton('Get help now (SOS)', icon: PPIcons.alarm, onTap: () => Navigator.pushNamed(context, Routes.sos))
           : PPButton('Done', onTap: () => Navigator.of(context).popUntil((route) => route.isFirst)),
@@ -86,8 +90,6 @@ class _TriageScreenState extends State<TriageScreen> {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const AiLabel('AI check · on your phone'),
-                  const SizedBox(height: 6),
                   Text(r.headline, style: PPText.section.copyWith(color: c.ink)),
                   const SizedBox(height: 6),
                   Text(urgencyAction(r.urgency), style: PPText.text(15, height: 21, color: c.ink2)),
@@ -159,8 +161,8 @@ class _TriageScreenState extends State<TriageScreen> {
             ]),
           ),
 
-        PPButton('Ask a follow-up', kind: PPButtonKind.ai, icon: PPIcons.sparks, onTap: () => Navigator.pushNamed(context, Routes.chat)),
-        AiDisclaimer(text: e.disclaimer.isNotEmpty ? 'AI guidance. ${e.disclaimer}' : 'AI guidance, not a diagnosis.'),
+        PPButton('Ask a follow-up', kind: PPButtonKind.ai, icon: PPIcons.msg, onTap: () => Navigator.pushNamed(context, Routes.chat)),
+        AiDisclaimer(text: e.disclaimer.isNotEmpty ? 'General guidance. ${e.disclaimer}' : 'General guidance, not a diagnosis.'),
       ],
     );
   }

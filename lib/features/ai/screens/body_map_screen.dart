@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/avatar/dog_side.dart';
+import '../../../core/avatar/pet_avatar.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
+import '../../../engine/symptom_engine.dart';
+import '../ai_brain.dart';
+import '../widgets/ai_widgets.dart';
 
 /// Body-map areas: (key, label, x, y) in DogSide's 350×236 grid, plus the common signs per area.
 const kBodySpots = [
@@ -65,13 +69,14 @@ class _BodyMapScreenState extends State<BodyMapScreen> {
         if (_focus == k) _focus = _areas.isEmpty ? null : _areas.last;
       });
 
+  /// Runs the check right here and opens the result (it is saved to Recent checks there).
   void _go() {
-    final chips = [
-      ..._signs,
-      if (_signs.isEmpty) ..._areas.map((a) => '${_label(a)} problem'),
-      'dur:$_dur',
-    ];
-    Navigator.pushNamed(context, Routes.symptomCheck, arguments: chips);
+    final app = context.appRead;
+    final pet = app.pets.active;
+    if (pet == null) return;
+    final chips = [..._signs, if (_signs.isEmpty) ..._areas.map((a) => '${_label(a)} problem')];
+    final r = AiBrain(SymptomEngine.instance).triage(petInfo(pet), '', chips: chips, duration: _dur, region: regionOf(app));
+    Navigator.pushNamed(context, Routes.triage, arguments: r);
   }
 
   @override
@@ -82,15 +87,29 @@ class _BodyMapScreenState extends State<BodyMapScreen> {
     final name = pet?.name ?? 'your pet';
 
     return PPSubPage(
-      title: 'Symptom check',
-      subtitle: 'Step 1 of 2 · About $name',
-      bottom: PPButton('Check urgency', trailingIcon: PPIcons.arrow, onTap: _areas.isEmpty ? null : _go),
+      title: 'Body map',
+      subtitle: 'About $name',
+      bottom: PPButton('See result', trailingIcon: PPIcons.arrow, onTap: _areas.isEmpty ? null : _go),
       children: [
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text("Where's the problem?", style: PPText.display(28, height: 32, spacing: -.6, color: c.ink)),
           const SizedBox(height: 6),
-          Text('Tap the spot on $name. You can pick more than one.', style: PPText.text(15, height: 21, color: c.ink2)),
+          Text(pet != null && pet.species != 'dog' ? 'Tap where $name has a problem. You can pick more than one.' : 'Tap the spot on $name. You can pick more than one.', style: PPText.text(15, height: 21, color: c.ink2)),
         ]),
+        // The drawing is a dog; other pets get the same body areas as big buttons with their own picture.
+        if (pet != null && pet.species != 'dog')
+          Column(children: [
+            PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 110, background: colorHex(c.surface), animate: false, label: pet.name),
+            const SizedBox(height: 12),
+            LayoutBuilder(builder: (context, box) {
+              final cw = (box.maxWidth - 10) / 2;
+              return Wrap(spacing: 10, runSpacing: 10, children: [
+                for (final (key, label, _, _) in kBodySpots)
+                  SizedBox(width: cw, child: PPChip(label, height: 50, showCheck: true, selected: _areas.contains(key), onTap: () => _tapSpot(key))),
+              ]);
+            }),
+          ])
+        else
         LayoutBuilder(builder: (context, box) {
           final w = box.maxWidth.clamp(0.0, 380.0);
           final k = w / DogSide.gridW;
@@ -153,7 +172,7 @@ class _BodyMapScreenState extends State<BodyMapScreen> {
               ),
             ]),
           ),
-        PPAiNote(child: Text('PawPilot AI uses $name\'s species and age to judge how urgent this is. It runs on your phone.')),
+        PPAiNote(child: Text('The check uses $name\'s species and age to judge how urgent this is.')),
       ],
     );
   }

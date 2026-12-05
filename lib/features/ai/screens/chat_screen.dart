@@ -123,7 +123,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final app = context.appRead;
     final pet = app.pets.active;
     if (pet == null) return;
-    await showPPSheet(context, title: 'PawPilot AI', builder: (ctx) {
+    await showPPSheet(context, title: 'Petlee AI', builder: (ctx) {
       final mem = app.ai.memory(pet.id);
       final c = ctx.pp;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -164,11 +164,10 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Row(children: [
               PPIconButton(PPIcons.back, label: 'Back', square: true, background: Colors.transparent, onTap: () => Navigator.of(context).maybePop()),
               const SizedBox(width: 4),
-              const AiOrb(size: 32),
-              const SizedBox(width: 10),
+              const SizedBox(width: 6),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text('PawPilot AI', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
+                  Text('Petlee AI', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
                   Text('About $name · offline', style: PPText.caption.copyWith(color: c.skyText, fontSize: 12)),
                 ]),
               ),
@@ -239,7 +238,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ]),
               ),
               const SizedBox(height: 6),
-              const AiDisclaimer(text: 'AI guidance, not a diagnosis. Works offline.'),
+              const AiDisclaimer(text: 'General guidance, not a diagnosis. Works offline.'),
             ]),
           ),
         ]),
@@ -291,18 +290,14 @@ class _AiBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pp;
     return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-      Container(width: 30, height: 30, decoration: BoxDecoration(color: c.sky, shape: BoxShape.circle), alignment: Alignment.center, child: PPIcon(PPIcons.spark, size: 16, color: Colors.white)),
+      Container(width: 30, height: 30, decoration: BoxDecoration(color: c.sky, shape: BoxShape.circle), alignment: Alignment.center, child: PPIcon(PPIcons.paw, size: 16, color: Colors.white)),
       const SizedBox(width: 8),
       Flexible(
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           decoration: BoxDecoration(color: c.surface, borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomRight: Radius.circular(20), bottomLeft: Radius.circular(6))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              const AiLabel('AI'),
-              if (m.urgency != null) ...[const Spacer(), urgencyBadge(context, m.urgency!)],
-            ]),
-            const SizedBox(height: 6),
+            if (m.urgency != null) ...[Align(alignment: Alignment.centerRight, child: urgencyBadge(context, m.urgency!)), const SizedBox(height: 6)],
             Text(m.text, style: PPText.text(16, height: 22, color: c.ink)),
             if (m.bullets.isNotEmpty) BulletList(m.bullets, dot: c.sky),
             if (m.actions.isNotEmpty) ...[
@@ -344,9 +339,9 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final c = context.pp;
     return Semantics(
-      label: 'PawPilot AI is typing',
+      label: 'Petlee AI is typing',
       child: Row(children: [
-        Container(width: 30, height: 30, decoration: BoxDecoration(color: c.sky, shape: BoxShape.circle), alignment: Alignment.center, child: PPIcon(PPIcons.spark, size: 16, color: Colors.white)),
+        Container(width: 30, height: 30, decoration: BoxDecoration(color: c.sky, shape: BoxShape.circle), alignment: Alignment.center, child: PPIcon(PPIcons.paw, size: 16, color: Colors.white)),
         const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
