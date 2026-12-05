@@ -50,6 +50,9 @@ void main() {
   test('chat: naming a tool opens that tool, not the symptom check', () {
     final b = AiBrain(engine);
     String? route(String q) => b.reply(q, milo).actions.firstOrNull?.route;
+    expect(route('explain my bill'), Routes.bill);
+    expect(route('can you read this invoice'), Routes.bill);
+
     expect(route('body map'), Routes.bodyMap);
     expect(route('where does it hurt'), Routes.bodyMap);
     expect(route('check his ears'), Routes.bodyMap);

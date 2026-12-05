@@ -3,7 +3,7 @@ import 'avatar_spec.dart';
 
 /// Builds the avatar as separate SVG layers (all on the design's 200×200 grid) so Flutter can animate
 /// parts independently: breathing head, swaying ears, blinking eyes, swinging tag.
-/// Ported 1:1 from `avatar()` in design/PawPilot-Design.html (SMIL animations replaced by Flutter transforms).
+/// Ported 1:1 from `avatar()` in design/Petlee-Design.html (SMIL animations replaced by Flutter transforms).
 class AvatarLayers {
   AvatarLayers(this.spec, {required String? bg}) {
     final sp = spec.species, furHex = spec.fur;

@@ -185,6 +185,29 @@ class _MoneyTabState extends State<MoneyTab> {
           ),
         ),
 
+        // ------------------------------------------------ explain a bill
+        PPEnter(
+          index: i++,
+          child: PPCard(
+            radius: 24,
+            onTap: () => push(Routes.bill),
+            semanticLabel: 'Explain a bill',
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+            child: Row(children: [
+              PPIconBox(PPIcons.receipt, background: c.tanSoft, color: c.tanText, size: 46, iconSize: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text('Explain a bill', style: PPText.text(16, weight: 800, color: c.ink)),
+                  const SizedBox(height: 2),
+                  Text('Photo or PDF of a bill, explained line by line in plain words.', style: PPText.caption.copyWith(color: c.muted)),
+                ]),
+              ),
+              PPIcon(PPIcons.chev, size: 18, color: c.muted),
+            ]),
+          ),
+        ),
+
         // ------------------------------------------------ where it went (this month)
         if (cats.isNotEmpty)
           PPEnter(

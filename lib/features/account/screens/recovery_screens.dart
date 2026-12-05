@@ -33,13 +33,13 @@ Future<void> showRecoveryCode(BuildContext context, String code) => showPPSheet<
             const SizedBox(width: 10),
             Expanded(
               child: PPButton('Save', kind: PPButtonKind.outline, icon: PPIcons.share, height: 48,
-                  onTap: () => SharePlus.instance.share(ShareParams(text: 'PawPilot recovery code: $code'))),
+                  onTap: () => SharePlus.instance.share(ShareParams(text: 'Petlee recovery code: $code'))),
             ),
           ]),
           const SizedBox(height: 12),
           PPButton("I've saved it", onTap: () => Navigator.pop(ctx)),
           const SizedBox(height: 8),
-          Text('Nobody else can see this code. PawPilot cannot show it again, but you can make a new one in Settings.', textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted)),
+          Text('Nobody else can see this code. Petlee cannot show it again, but you can make a new one in Settings.', textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted)),
         ]);
       },
     );

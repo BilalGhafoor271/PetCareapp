@@ -322,7 +322,7 @@ class _HomeTabState extends State<HomeTab> {
         Text('“$text”', style: PPText.display(17, height: 24, weight: 600, color: c.ink)),
         const SizedBox(height: 10),
         Row(children: [
-          PPPillButton('Share card', icon: PPIcons.share, height: 40, background: c.surface, color: c.ink, onTap: () => SharePlus.instance.share(ShareParams(text: "${pet.name}'s diary: “$text” (PawPilot)"))),
+          PPPillButton('Share card', icon: PPIcons.share, height: 40, background: c.surface, color: c.ink, onTap: () => SharePlus.instance.share(ShareParams(text: "${pet.name}'s diary: “$text” (Petlee)"))),
           const SizedBox(width: 8),
           PPPillButton('Past entries', height: 40, background: Colors.transparent, color: c.muted, onTap: () => Navigator.pushNamed(context, Routes.healthLog)),
         ]),

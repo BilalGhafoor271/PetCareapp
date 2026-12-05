@@ -200,7 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-/// Logo mark + "PawPilot".
+/// Logo mark + "Petlee".
 class BrandRow extends StatelessWidget {
   const BrandRow({super.key});
   @override
@@ -208,18 +208,9 @@ class BrandRow extends StatelessWidget {
     final c = context.pp;
     return Row(
       children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: c.ink,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          alignment: Alignment.center,
-          child: PPIcon(PPIcons.paw, size: 22, color: const Color(0xFFFF8A3D)),
-        ),
+        SvgPicture.asset('assets/brand/petlee_logo.svg', width: 40, height: 40, semanticsLabel: 'Petlee logo'),
         const SizedBox(width: 10),
-        Text('PawPilot', style: PPText.display(20, color: c.ink)),
+        Text('Petlee', style: PPText.display(24, spacing: -.4, color: c.ink)),
       ],
     );
   }

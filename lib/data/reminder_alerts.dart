@@ -57,7 +57,7 @@ class ReminderAlerts {
         if (r.archived || app.pets.byId(r.petId) == null) continue;
         final t = DateTime(r.due.year, r.due.month, r.due.day, 9);
         if (t.isAfter(now) && t.isBefore(now.add(const Duration(days: 60)))) {
-          out.add(Alert(t, '${petName(r.petId)}: ${r.title}', 'Due today. Open PawPilot to mark it done.'));
+          out.add(Alert(t, '${petName(r.petId)}: ${r.title}', 'Due today. Open Petlee to mark it done.'));
         }
       }
     }

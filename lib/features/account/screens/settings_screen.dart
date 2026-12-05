@@ -171,7 +171,7 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       SettingsRow(
                         icon: PPIcons.msg,
-                        title: 'PawPilot AI',
+                        title: 'Petlee AI',
                         subtitle: 'Runs on your phone',
                         bg: c.skySoft,
                         fg: c.skyText,
@@ -274,7 +274,7 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const FootNote('PawPilot 1.0 · Made for pets and their people'),
+                  const FootNote('Petlee 1.0 · Made for pets and their people'),
                 ],
               ),
             ),

@@ -1,11 +1,11 @@
 {
-    "name": "pawpilot",
-    "short_name": "pawpilot",
+    "name": "Petlee",
+    "short_name": "Petlee",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "PawPilot: pet health, first aid and care",
+    "description": "Petlee: pet health, first aid and care",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -386,6 +386,7 @@ class AiBrain {
     (RegExp(r'food ?check(er)?|check (a |the |some )?food|food (list|safety)|safe foods?'), 'Open food check', (p) => 'Search any food to see if ${p.name} can eat it.', Routes.food),
     (RegExp(r'^(open |show )?(the )?first ?aid( guides?| list)?$|first ?aid guides'), 'Open first aid', (p) => 'Pick a guide for step-by-step help.', Routes.firstAid),
     (RegExp(r'^(open |call )?(sos|helplines?|emergency( help| numbers?)?)$'), 'Open SOS', (p) => 'Helplines and urgent first aid are here.', Routes.sos),
+    (RegExp(r'\b(explain|understand|read|check|scan|what.?s (on|in))\b.{0,20}\b(bill|invoice|receipt)s?\b|^(bill|invoice) (explainer|check)|\bbill explainer\b'), 'Explain a bill', (p) => 'Take a photo of the bill or choose a PDF. I will explain every line in plain words.', Routes.bill),
     (RegExp(r'(past|recent|old|my) checks|check history|^history$'), 'Open check history', (p) => 'Here are ${p.name}\'s past checks.', Routes.aiHistory),
   ];
 

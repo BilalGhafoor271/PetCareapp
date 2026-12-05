@@ -17,8 +17,8 @@ class LostDetailScreen extends StatelessWidget {
         l.isLost ? 'LOST ${speciesLabel(l.species).toUpperCase()}: ${l.name}' : 'FOUND ${speciesLabel(l.species).toUpperCase()}: ${l.name}',
         '${l.isLost ? 'Last seen' : 'Found'}: ${l.area}, ${Fmt.ago(l.when)}',
         if (l.desc.isNotEmpty) l.desc,
-        'Message ${l.mine ? 'me' : l.by} in the PawPilot app',
-        'Shared from PawPilot',
+        'Message ${l.mine ? 'me' : l.by} in the Petlee app',
+        'Shared from Petlee',
       ].join('\n');
 
   /// Opens the in-app chat with the person who posted.
@@ -301,7 +301,7 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
         ],
         PPField(label: lost ? 'Last seen where?' : 'Found where?', controller: _area, hint: 'e.g. Maple Street park, near the gate'),
         PPField(label: 'Description', controller: _desc, maxLines: 4, hint: lost ? 'Colour, collar, how they act with strangers' : 'Colour, collar, where they are now'),
-        PPCard(color: c.soft, child: Text('People reply to you in PawPilot messages. Your phone number is never shown.', style: PPText.text(15, color: c.ink2))),
+        PPCard(color: c.soft, child: Text('People reply to you in Petlee messages. Your phone number is never shown.', style: PPText.text(15, color: c.ink2))),
         if (lost) PPCard(color: c.leafSoft, child: Text('Your pet\'s QR tag also switches to "lost", so anyone who scans it sees a lost banner and can message you.', style: PPText.text(15, color: c.leaf))),
       ],
     );

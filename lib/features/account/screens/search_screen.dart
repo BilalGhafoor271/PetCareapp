@@ -26,7 +26,7 @@ class _SearchScreenState extends State<SearchScreen> {
     ('Emergency (SOS)', 'sos emergency urgent poison helpline', Routes.sos, PPIcons.alarm),
     ('Can my pet eat this?', 'food safe toxic eat chocolate grapes', Routes.food, PPIcons.food),
     ('Past checks', 'ai history checks', Routes.aiHistory, PPIcons.history),
-    ('Ask PawPilot AI', 'chat ask question ai', Routes.chat, PPIcons.msg),
+    ('Ask Petlee AI', 'chat ask question ai', Routes.chat, PPIcons.msg),
     ('Reminders', 'reminders due vaccine medicine', Routes.reminders, PPIcons.bell),
     ('Weight', 'weight scale kg lb', Routes.weight, PPIcons.pulse),
     ('Health log', 'log check-in history mood', Routes.healthLog, PPIcons.history),

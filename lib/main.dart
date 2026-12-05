@@ -13,5 +13,5 @@ Future<void> main() async {
   final services = AppServices();
   await services.init(); // saved data for the signed-in account
   ReminderAlerts(services).start(); // phone notifications for medicines, reminders and check-ins
-  runApp(PawPilotApp(services: services));
+  runApp(PetleeApp(services: services));
 }

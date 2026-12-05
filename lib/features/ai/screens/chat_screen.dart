@@ -123,7 +123,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final app = context.appRead;
     final pet = app.pets.active;
     if (pet == null) return;
-    await showPPSheet(context, title: 'PawPilot AI', builder: (ctx) {
+    await showPPSheet(context, title: 'Petlee AI', builder: (ctx) {
       final mem = app.ai.memory(pet.id);
       final c = ctx.pp;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -167,7 +167,7 @@ class _ChatScreenState extends State<ChatScreen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text('PawPilot AI', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
+                  Text('Petlee AI', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
                   Text('About $name · offline', style: PPText.caption.copyWith(color: c.skyText, fontSize: 12)),
                 ]),
               ),
@@ -339,7 +339,7 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final c = context.pp;
     return Semantics(
-      label: 'PawPilot AI is typing',
+      label: 'Petlee AI is typing',
       child: Row(children: [
         Container(width: 30, height: 30, decoration: BoxDecoration(color: c.sky, shape: BoxShape.circle), alignment: Alignment.center, child: PPIcon(PPIcons.paw, size: 16, color: Colors.white)),
         const SizedBox(width: 8),

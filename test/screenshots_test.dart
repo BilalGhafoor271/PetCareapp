@@ -53,7 +53,7 @@ void main() {
       });
     }
 
-    await t.pumpWidget(RepaintBoundary(key: key, child: PawPilotApp(services: app)));
+    await t.pumpWidget(RepaintBoundary(key: key, child: PetleeApp(services: app)));
     await shot('00_login');
     await t.runAsync(() => app.startDemo());
     await t.pump();

@@ -34,7 +34,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final app = AppServices();
     await t.runAsync(() => app.init());
-    await t.pumpWidget(PawPilotApp(services: app));
+    await t.pumpWidget(PetleeApp(services: app));
     await settle(t);
 
     // 1. Log-in is the first screen
@@ -90,5 +90,19 @@ void main() {
     await t.runAsync(() => app.signOut());
     expect(await t.runAsync(() => app.logIn('nadia@example.com', 'brandnew22')), isNull);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('tapping outside a text field closes the keyboard', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppServices();
+    await t.runAsync(() => app.init());
+    await t.pumpWidget(PetleeApp(services: app));
+    await settle(t);
+    await t.tap(find.widgetWithText(TextField, 'you@example.com'));
+    await t.pump();
+    expect(FocusManager.instance.primaryFocus, isNot(isA<FocusScopeNode>()), reason: 'a text field has focus');
+    await t.tapAt(const Offset(200, 200)); // empty space near the pictures
+    await t.pump();
+    expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>(), reason: 'no text field has focus');
   });
 }

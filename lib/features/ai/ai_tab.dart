@@ -8,7 +8,7 @@ import '../../data/app_services.dart';
 import 'ai_store.dart';
 import 'widgets/ai_widgets.dart';
 
-/// PawPilot AI tab: tools grid, "try asking", recent checks and a composer dock. All offline.
+/// Petlee AI tab: tools grid, "try asking", recent checks and a composer dock. All offline.
 class AiTab extends StatelessWidget {
   const AiTab({super.key});
 
@@ -28,7 +28,7 @@ class AiTab extends StatelessWidget {
     ];
 
     return PPTabPage(
-      title: 'PawPilot AI',
+      title: 'Petlee AI',
       actions: [PPIconButton(PPIcons.history, label: 'Check history', onTap: () => Navigator.pushNamed(context, Routes.aiHistory))],
       bottom: _Dock(name: name),
       children: [

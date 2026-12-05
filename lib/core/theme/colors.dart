@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// PawPilot colour tokens. One meaning per colour (see design/PawPilot-Design.html, "Color · one meaning each"):
+/// Petlee colour tokens. One meaning per colour (see design/Petlee-Design.html, "Color · one meaning each"):
 ///  - tan (Tangerine): the ONE next action on a screen (use at most once per screen)
 ///  - sky: AI only
 ///  - leaf: healthy / done

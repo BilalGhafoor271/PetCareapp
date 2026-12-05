@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'colors.dart';
 import 'text.dart';
 
-/// App-wide ThemeData built from the PawPilot tokens.
+/// App-wide ThemeData built from the Petlee tokens.
 ThemeData buildTheme(PPColors c) {
   final base = c.isDark ? ThemeData.dark(useMaterial3: true) : ThemeData.light(useMaterial3: true);
   return base.copyWith(

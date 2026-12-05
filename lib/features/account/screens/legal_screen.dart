@@ -10,7 +10,7 @@ class LegalScreen extends StatelessWidget {
 
   /// The app is fully on-device, so lines written for the old web app are rewritten.
   static String _localise(String line) {
-    if (line.contains('AI provider') || line.contains('Ollama')) return 'PawPilot AI runs fully on your phone. Your questions and photos are never sent anywhere.';
+    if (line.contains('AI provider') || line.contains('Ollama')) return 'Petlee AI runs fully on your phone. Your questions and photos are never sent anywhere.';
     if (line.contains('browser')) return 'Everything is saved only on this phone.';
     return line;
   }
@@ -58,7 +58,7 @@ class LegalScreen extends StatelessWidget {
             ),
           ),
         ),
-        const FootNote('PawPilot gives general guidance. It does not diagnose.'),
+        const FootNote('Petlee gives general guidance. It does not diagnose.'),
       ],
     );
   }

@@ -1,4 +1,4 @@
-# PawPilot
+# Petlee
 
 A pet-care app for Android and iOS, built with Flutter. It works fully offline: the symptom checker runs on the phone, with no cloud APIs and no API keys.
 
@@ -64,4 +64,4 @@ Features never import each other. They open each other's screens by route name (
 
 ## Disclaimer
 
-PawPilot gives general guidance for pet owners. It does not diagnose.
+Petlee gives general guidance for pet owners. It does not diagnose.

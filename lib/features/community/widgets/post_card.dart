@@ -55,7 +55,7 @@ class _PostCardState extends State<PostCard> {
     if (!mounted) return;
     switch (act) {
       case 'share':
-        shareText('${p.who} on PawPilot:\n\n${p.text}');
+        shareText('${p.who} on Petlee:\n\n${p.text}');
       case 'delete':
         if (await confirmPP(context, title: 'Delete this post?', confirm: 'Delete', danger: true)) store.deletePost(p.id);
       case 'report':

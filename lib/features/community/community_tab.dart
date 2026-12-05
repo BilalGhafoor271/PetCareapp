@@ -168,7 +168,7 @@ class _LostSectionState extends State<_LostSection> {
         PPTap(
           onTap: () => Navigator.pushNamed(context, Routes.tag, arguments: pet.id),
           semanticLabel: '${pet.name}\'s QR tag',
-          child: Text('${pet.name}\'s QR tag lets anyone who finds ${pet.sex == 'f' ? 'her' : 'him'} message you in PawPilot.',
+          child: Text('${pet.name}\'s QR tag lets anyone who finds ${pet.sex == 'f' ? 'her' : 'him'} message you in Petlee.',
               textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted, decoration: TextDecoration.underline, decorationColor: c.line)),
         ),
     ]);

@@ -26,7 +26,7 @@ String tagPayload(Pet p, AccountStore a, PetTag tag) {
     'Allergies: ${p.allergies.trim().isEmpty ? 'None known' : p.allergies.trim()}',
     if (p.conditions.trim().isNotEmpty) 'Health: ${p.conditions.trim()}',
     if (tag.message.trim().isNotEmpty) 'Note: ${tag.message.trim()}',
-    'Please message my owner in the PawPilot app. Thank you!',
+    'Please message my owner in the Petlee app. Thank you!',
     'Tag ${tag.code}',
   ].join('\n');
 }
@@ -67,7 +67,7 @@ class _TagScreenState extends State<TagScreen> {
       if (data != null) {
         await SharePlus.instance.share(ShareParams(
           files: [XFile.fromData(data.buffer.asUint8List(), mimeType: 'image/png', name: 'pawpilot-tag-${p.name.toLowerCase()}.png')],
-          text: '${p.name}\'s PawPilot tag. Print it about 3 cm wide.',
+          text: '${p.name}\'s Petlee tag. Print it about 3 cm wide.',
           subject: '${p.name}\'s pet tag',
         ));
         return;

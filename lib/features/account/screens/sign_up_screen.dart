@@ -273,7 +273,7 @@ class _Link extends StatelessWidget {
   );
 }
 
-/// The phone's own country, if PawPilot supports it (else United States).
+/// The phone's own country, if Petlee supports it (else United States).
 String guessRegion() {
   final cc = (WidgetsBinding.instance.platformDispatcher.locale.countryCode ?? '').toUpperCase();
   final code = cc == 'GB' ? 'UK' : cc;

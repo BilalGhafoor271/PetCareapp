@@ -37,6 +37,7 @@ class Routes {
   static const expense = '/money/expense'; // args: String? expenseId (null = add)
   static const fund = '/money/fund'; // emergency fund: add / withdraw / goal
   static const budget = '/money/budget';
+  static const bill = '/money/bill'; // explain a clinic bill (photo, PDF or pasted text)
 
   // ---------------------------------------------------------------- community (features/community)
   static const room = '/community/room'; // args: String roomId

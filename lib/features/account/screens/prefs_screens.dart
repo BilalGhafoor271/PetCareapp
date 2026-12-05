@@ -39,7 +39,7 @@ class NotificationsScreen extends StatelessWidget {
       gap: 12,
       children: [
         PPEnter(
-          child: Text('Choose what PawPilot reminds you about.', style: PPText.body.copyWith(color: c.ink2)),
+          child: Text('Choose what Petlee reminds you about.', style: PPText.body.copyWith(color: c.ink2)),
         ),
         PPEnter(
           index: 1,
@@ -64,7 +64,7 @@ class NotificationsScreen extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 4),
-        const FootNote('Reminders pop up on this phone, even when PawPilot is closed. Nothing is sent to a server.'),
+        const FootNote('Reminders pop up on this phone, even when Petlee is closed. Nothing is sent to a server.'),
       ],
     );
   }
@@ -85,7 +85,7 @@ class AiSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = context.app.account;
     return PPSubPage(
-      title: 'PawPilot AI',
+      title: 'Petlee AI',
       gap: 12,
       children: [
         PPEnter(
@@ -174,7 +174,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     setState(() => _exporting = true);
     final app = context.appRead;
     final data = <String, dynamic>{
-      'app': 'PawPilot',
+      'app': 'Petlee',
       'exported': DateTime.now().toIso8601String(),
       'account': app.currentAccount,
       for (final s in app.stores) s.storeKey: s.toJson(),
@@ -188,12 +188,12 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(f.path, mimeType: 'application/json')],
-          subject: 'My PawPilot data',
-          title: 'My PawPilot data',
+          subject: 'My Petlee data',
+          title: 'My Petlee data',
         ),
       );
     } catch (_) {
-      await SharePlus.instance.share(ShareParams(text: json, subject: 'My PawPilot data'));
+      await SharePlus.instance.share(ShareParams(text: json, subject: 'My Petlee data'));
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -215,7 +215,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
                 PPIcon(PPIcons.lock, size: 20, color: c.leaf),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text('Your data lives on this phone. PawPilot has no servers and never sells or shares it.', style: PPText.text(15, weight: 600, height: 21, color: c.ink)),
+                  child: Text('Your data lives on this phone. Petlee has no servers and never sells or shares it.', style: PPText.text(15, weight: 600, height: 21, color: c.ink)),
                 ),
               ],
             ),

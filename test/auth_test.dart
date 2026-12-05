@@ -71,7 +71,7 @@ void main() {
     t.view.physicalSize = const Size(1170, 2532);
     t.view.devicePixelRatio = 3;
     final app = await fresh();
-    await t.pumpWidget(PawPilotApp(services: app));
+    await t.pumpWidget(PetleeApp(services: app));
     for (var i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
