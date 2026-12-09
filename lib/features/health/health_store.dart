@@ -471,12 +471,20 @@ class HealthStore extends Repo {
     }
   }
 
-  /// Today's checklist, sorted by time, with [CareTask.done] filled in.
+  /// Today's checklist in the family's order (new tasks go in by time; the list can be dragged into
+  /// any order on the Daily care screen), with [CareTask.done] filled in.
   List<CareTask> careTasks(String petId) {
     final done = _careDone[petId]?[todayIso()] ?? const [];
-    final list = _defs(petId).map((t) => t.copy(done: done.contains(t.id))).toList();
-    list.sort((a, b) => (a.time ?? '99').compareTo(b.time ?? '99'));
-    return list;
+    return _defs(petId).map((t) => t.copy(done: done.contains(t.id))).toList();
+  }
+
+  /// Move a checklist task from [from] to [to] (indexes in [careTasks]).
+  void reorderCare(String petId, int from, int to) {
+    final list = _care[petId] ??= _defs(petId);
+    if (from < 0 || from >= list.length) return;
+    final t = list.removeAt(from);
+    list.insert(to.clamp(0, list.length), t);
+    save();
   }
 
   // ---------------------------------------------------------------- one-tap daily logs
@@ -550,7 +558,13 @@ class HealthStore extends Repo {
   void saveCareTask(CareTask t) {
     final list = _care[t.petId] ??= _defs(t.petId);
     final i = list.indexWhere((x) => x.id == t.id);
-    i < 0 ? list.add(t) : list[i] = t;
+    if (i >= 0) {
+      list[i] = t;
+    } else {
+      // a new task goes in at its time of day
+      final at = list.indexWhere((x) => (x.time ?? '99').compareTo(t.time ?? '99') > 0);
+      at < 0 ? list.add(t) : list.insert(at, t);
+    }
     save();
   }
 
@@ -719,8 +733,9 @@ class HealthStore extends Repo {
   }
 
   void markVaccineGiven(Vaccine v) {
+    final gap = v.due.difference(v.given).inDays; // keep the vaccine's own interval (e.g. rabies every 3 years)
     v.given = _dateOnly(DateTime.now());
-    v.due = v.given.add(const Duration(days: 365));
+    v.due = v.given.add(Duration(days: gap >= 28 ? gap : 365));
     for (final r in reminders.where((r) => r.petId == v.petId && !r.archived && r.title.toLowerCase().startsWith(v.name.toLowerCase()))) {
       r.history.insert(0, DateTime.now());
       r.due = v.due;

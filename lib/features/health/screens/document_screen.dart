@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../core/format.dart';
 import '../../../core/widgets/widgets.dart';
@@ -99,6 +100,17 @@ class _DocumentScreenState extends State<DocumentScreen> {
     toastPP(context, _existing == null ? 'Saved to records' : 'Saved');
   }
 
+  void _share(HealthDoc d) {
+    final pet = healthPet(context);
+    final text = '${d.title}${pet == null ? '' : ' (${pet.name})'} · ${Fmt.date(d.date, withYear: true)}${d.note.isEmpty ? '' : '\n\n${d.note}'}';
+    final p = d.path;
+    if (p != null && File(p).existsSync()) {
+      SharePlus.instance.share(ShareParams(files: [XFile(p)], text: text, subject: d.title));
+    } else {
+      SharePlus.instance.share(ShareParams(text: text, subject: d.title));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
@@ -108,41 +120,50 @@ class _DocumentScreenState extends State<DocumentScreen> {
     return PPSubPage(
       title: ex == null ? 'Add a record' : ex.title,
       subtitle: pet == null ? null : 'For ${pet.name}',
+      gap: 0,
+      trailing: ex == null ? null : PPIconButton(PPIcons.upload, label: 'Share', background: Colors.transparent, onTap: () => _share(ex)),
       bottom: PPButton(ex == null ? 'Save record' : 'Save', onTap: _busy ? null : _save),
       children: [
+        const Gap(4),
         PPSegmented<String>(options: const [('photo', 'Photo'), ('note', 'Note')], value: _kind, onChanged: (v) => setState(() => _kind = v)),
         if (_kind == 'photo') ...[
+          const Gap(12),
           if (hasFile)
-            ClipRRect(borderRadius: BorderRadius.circular(22), child: Image.file(File(_path!), fit: BoxFit.cover, width: double.infinity))
+            ClipRRect(borderRadius: BorderRadius.circular(22), child: Image.file(File(_path!), fit: BoxFit.cover, width: double.infinity, height: 220))
           else
-            PPCard(
+            DashedBorder(
+              color: c.line2,
               radius: 22,
-              color: c.soft,
-              border: c.line,
-              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-              child: Column(children: [
-                PPIcon(ex?.kind == 'file' ? PPIcons.file : PPIcons.photo, size: 34, color: c.muted),
-                const SizedBox(height: 8),
-                Text(
-                  ex?.kind == 'file' ? '${ex!.pages} ${ex.pages == 1 ? 'page' : 'pages'} · saved file' : 'Snap the paper record or pick a photo.',
-                  textAlign: TextAlign.center,
-                  style: PPText.caption.copyWith(color: c.muted),
-                ),
-              ]),
+              child: SizedBox(
+                height: 180,
+                width: double.infinity,
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  PPIcon(ex?.kind == 'file' ? PPIcons.doc : PPIcons.image, size: 24, color: c.ink),
+                  const SizedBox(height: 14),
+                  Text(ex?.kind == 'file' ? 'Saved file' : 'Snap the paper record', style: PPText.h4.copyWith(color: c.ink)),
+                  const SizedBox(height: 4),
+                  Text(
+                    ex?.kind == 'file' ? '${ex!.pages} ${ex.pages == 1 ? 'page' : 'pages'}' : 'Vaccination cards, lab results, prescriptions',
+                    textAlign: TextAlign.center,
+                    style: PPText.xs.copyWith(color: c.muted),
+                  ),
+                ]),
+              ),
             ),
+          const Gap(10),
           Row(children: [
-            Expanded(child: PPButton('Take photo', kind: PPButtonKind.outline, icon: PPIcons.camera, height: 48, radius: 14, onTap: _busy ? null : () => _pick(ImageSource.camera))),
-            const SizedBox(width: 8),
-            Expanded(child: PPButton(hasFile ? 'Replace' : 'Choose', kind: PPButtonKind.outline, icon: PPIcons.photo, height: 48, radius: 14, onTap: _busy ? null : () => _pick(ImageSource.gallery))),
+            Expanded(child: PPButton('Take photo', kind: PPButtonKind.outline, icon: PPIcons.camera, height: 44, onTap: _busy ? null : () => _pick(ImageSource.camera))),
+            const SizedBox(width: 10),
+            Expanded(child: PPButton(hasFile ? 'Replace' : 'Choose', kind: PPButtonKind.outline, icon: PPIcons.image, height: 44, onTap: _busy ? null : () => _pick(ImageSource.gallery))),
           ]),
         ],
-        PPField(label: 'Name', controller: _title, hint: _kind == 'note' ? 'e.g. Food allergy note' : 'e.g. Vaccination certificate'),
-        PPCard(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: PPListRow(
-            divider: false,
+        const FieldLabel('Name'),
+        PPField(controller: _title, hint: _kind == 'note' ? 'e.g. Food allergy note' : 'e.g. Vaccination certificate'),
+        const Gap(10),
+        PPGroup(children: [
+          HealthRow(
+            icon: PPIcons.cal,
             chevron: true,
-            leading: PPIconBox(PPIcons.calendar, background: c.soft, color: c.ink),
             title: 'Date',
             subtitle: Fmt.date(_date, withYear: true),
             onTap: () async {
@@ -150,10 +171,22 @@ class _DocumentScreenState extends State<DocumentScreen> {
               if (d != null) setState(() => _date = d);
             },
           ),
-        ),
-        PPField(label: _kind == 'note' ? 'Note' : 'Note (optional)', controller: _note, hint: 'e.g. All values normal. Recheck in a year.', maxLines: _kind == 'note' ? 6 : 3),
-        if (ex != null)
-          PPButton('Delete record', kind: PPButtonKind.danger, onTap: () async {
+        ]),
+        FieldLabel('Note', optional: _kind == 'note' ? null : 'Optional'),
+        PPField(controller: _note, hint: 'e.g. All values normal. Recheck in a year.', maxLines: _kind == 'note' ? 6 : 4),
+        if (_kind == 'note' && pet != null) ...[
+          const Gap(12),
+          PPNotice(
+            pet.allergies.isEmpty
+                ? 'Petlee AI reads allergies from ${pet.name}\'s profile. Add any allergy there too, so food advice skips it.'
+                : 'Petlee AI also knows ${pet.name}\'s allergies from the profile (${pet.allergies}), so food advice skips them.',
+            kind: PPNoticeKind.sky,
+            icon: PPIcons.ask,
+          ),
+        ],
+        if (ex != null) ...[
+          const Gap(16),
+          PPButton('Delete record', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
             final ok = await confirmPP(context, title: 'Delete "${ex.title}"?', confirm: 'Delete', danger: true);
             if (!ok || !context.mounted) return;
             final p = ex.path;
@@ -166,6 +199,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
             }
             Navigator.pop(context);
           }),
+        ],
       ],
     );
   }

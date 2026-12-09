@@ -99,46 +99,59 @@ class _SymptomCheckScreenState extends State<SymptomCheckScreen> {
     final signs = SymptomEngine.instance.emergencySignsFor(species);
     final ready = _ctl.text.trim().isNotEmpty || _chips.isNotEmpty || _serious.isNotEmpty;
     final related = relatedSigns('${_ctl.text} ${_chips.join(' ')}', signs);
-    final shown = _allSigns ? signs : [...related, ...signs.where((x) => _serious.contains(x) && !related.contains(x))];
+    // the serious signs that fit what was typed or tapped, else the most common ones
+    final base = related.isNotEmpty ? related : signs.take(4).toList();
+    final shown = _allSigns ? signs : [...base, ...signs.where((x) => _serious.contains(x) && !base.contains(x))];
+
+    Widget lbl(String t, [String? opt]) => Padding(
+          padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),
+          child: Row(children: [
+            Expanded(child: Text(t, style: PPText.label.copyWith(color: c.ink2))),
+            if (opt != null) Text(opt, style: PPText.text(13, color: c.ink3)),
+          ]),
+        );
 
     return PPSubPage(
       title: 'Symptom check',
       subtitle: 'About $name',
-      bottom: PPButton('Check urgency', trailingIcon: PPIcons.arrow, onTap: ready ? _run : null),
+      gap: 0,
+      bottom: PPGoButton('Check how urgent', onTap: ready ? _run : null),
+      bottomNote: 'General guidance, not a diagnosis.',
       children: [
-        Text('What do you see?', style: PPText.display(28, height: 32, spacing: -.6, color: c.ink)),
+        Text('What do you see?', style: PPText.d2.copyWith(color: c.ink)),
+        const SizedBox(height: 16),
         PPField(
           controller: _ctl,
-          hint: 'e.g. $name threw up twice and seems tired',
+          hint: 'e.g. Threw up twice after dinner and seems tired',
           maxLines: 3,
           onChanged: (t) {
             setState(() {}); // update the button
             _onChanged(t);
           },
         ),
-        if (_live.isNotEmpty)
+        if (_live.isNotEmpty) ...[
+          const SizedBox(height: 10),
           PPCard(
-            color: c.skySoft,
+            color: c.skyT,
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const AiLabel('Could be'),
-              const SizedBox(height: 4),
+              Text('COULD BE', style: PPText.eyebrow.copyWith(color: c.sky)),
               for (final s in _live)
                 PPListRow(
                   divider: false,
                   minHeight: 44,
                   title: s.condition.shortName,
-                  titleStyle: PPText.text(15, weight: 700, color: c.ink),
                   trailing: urgencyBadge(context, s.condition.urgency),
                   chevron: true,
                   onTap: () => Navigator.pushNamed(context, Routes.condition, arguments: s.id),
                 ),
               if (_hints.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text('Also seeing any of these?', style: PPText.caption.copyWith(color: c.skyText)),
+                const SizedBox(height: 4),
+                Text('Also seeing any of these?', style: PPText.xs.copyWith(color: c.sky)),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final h in _hints)
-                    SkyChip(h, height: 34, onTap: () => setState(() {
+                    SmallChip(h, icon: PPIcons.plus, onTap: () => setState(() {
                           if (!_chipOptions.contains(h)) _chipOptions.insert(0, h);
                           _chips.add(h);
                           _hints = _hints.where((x) => x != h).toList();
@@ -147,61 +160,34 @@ class _SymptomCheckScreenState extends State<SymptomCheckScreen> {
               ],
             ]),
           ),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Or tap what fits', style: PPText.label.copyWith(color: c.ink)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final s in _chipOptions)
-              PPChip(s, expand: false, selected: _chips.contains(s), showCheck: true, onTap: () => setState(() => _chips.contains(s) ? _chips.remove(s) : _chips.add(s))),
-          ]),
-        ]),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('How long?', style: PPText.label.copyWith(color: c.ink)),
-          const SizedBox(height: 8),
-          PPSegmented<String>(
-            options: const [('Today', 'Today'), ('2–3 days', '2–3 days'), ('More than 3 days', 'Longer')],
-            value: ['Today', '2–3 days', 'More than 3 days'].contains(_dur) ? _dur : 'Today',
-            fontSize: 14,
-            onChanged: (v) => setState(() => _dur = v),
-          ),
-        ]),
-        if (ready) ...[
-          if (shown.isNotEmpty)
-            PPCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Also seeing any of these?', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
-                const SizedBox(height: 4),
-                Text('These can be serious with what you picked. Tick only if you see it.', style: PPText.caption.copyWith(color: c.muted)),
-                const SizedBox(height: 10),
-                for (final s in shown)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _CheckRow(label: s, value: _serious.contains(s), onChanged: (v) => setState(() => v ? _serious.add(s) : _serious.remove(s))),
-                  ),
-              ]),
-            ),
-          if (!_allSigns && shown.length < signs.length)
-            Center(
-              child: PPTap(
-                onTap: () => setState(() => _allSigns = true),
-                semanticLabel: 'See all emergency signs',
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(shown.isEmpty ? 'Something serious? See emergency signs' : 'See all emergency signs',
-                      style: PPText.label.copyWith(color: c.redText, decoration: TextDecoration.underline, decorationColor: c.redText)),
-                ),
-              ),
-            ),
         ],
-        if (_serious.isNotEmpty)
-          PPCard(
-            color: c.redSoft,
-            child: Row(children: [
-              PPIcon(PPIcons.warn, size: 18, color: c.redText),
-              const SizedBox(width: 10),
-              Expanded(child: Text('This can be an emergency. Check urgency to see first aid now.', style: PPText.text(14, weight: 700, color: c.redText))),
-            ]),
+        lbl('Or tap what fits'),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final s in _chipOptions)
+            PPChip(s, expand: false, selected: _chips.contains(s), showCheck: true, onTap: () => setState(() => _chips.contains(s) ? _chips.remove(s) : _chips.add(s))),
+        ]),
+        lbl('How long?'),
+        PPSegmented<String>(
+          options: const [('Today', 'Today'), ('2–3 days', '2–3 days'), ('More than 3 days', 'Longer')],
+          value: ['Today', '2–3 days', 'More than 3 days'].contains(_dur) ? _dur : 'Today',
+          onChanged: (v) => setState(() => _dur = v),
+        ),
+        if (shown.isNotEmpty) ...[
+          lbl('Any of these?', 'Tap all that apply'),
+          PPGroup(inset: 14, children: [
+            for (final s in shown) _CheckRow(label: s, value: _serious.contains(s), onChanged: (v) => setState(() => v ? _serious.add(s) : _serious.remove(s))),
+          ]),
+        ],
+        if (!_allSigns && shown.length < signs.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Center(child: UnderLink('See all ${signs.length} serious signs', onTap: () => setState(() => _allSigns = true))),
           ),
+        if (_serious.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const PPNotice('This can be an emergency. Check how urgent to see first aid now.', kind: PPNoticeKind.sos, icon: PPIcons.alert),
+        ],
+        if (!ready) const SizedBox(height: 4),
       ],
     );
   }
@@ -220,18 +206,18 @@ class _CheckRow extends StatelessWidget {
       semanticLabel: label,
       selected: value,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(color: value ? c.redSoft : c.soft, borderRadius: BorderRadius.circular(14)),
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: const EdgeInsets.symmetric(vertical: 13),
         child: Row(children: [
+          Expanded(child: Text(label, style: PPText.text(15, weight: 500, color: value ? c.sos : c.ink))),
+          const SizedBox(width: 12),
           AnimatedContainer(
             duration: PPMotion.select,
             width: 24,
             height: 24,
-            decoration: BoxDecoration(color: value ? c.red : c.surface, borderRadius: BorderRadius.circular(7), border: Border.all(color: value ? c.red : c.line, width: 2)),
-            child: value ? Center(child: PPIcon(PPIcons.check, size: 14, color: Colors.white)) : null,
+            decoration: BoxDecoration(color: value ? c.sos : Colors.transparent, borderRadius: BorderRadius.circular(8), border: Border.all(color: value ? c.sos : c.line2, width: 2)),
+            child: value ? const Center(child: PPIcon(PPIcons.check, size: 14, color: Colors.white)) : null,
           ),
-          const SizedBox(width: 12),
-          Expanded(child: Text(label, style: PPText.text(15, weight: value ? 800 : 600, color: value ? c.redText : c.ink))),
         ]),
       ),
     );

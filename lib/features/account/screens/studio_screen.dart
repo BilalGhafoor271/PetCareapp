@@ -1,41 +1,39 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/avatar/avatar_spec.dart';
 import '../../../core/avatar/pet_avatar.dart';
+import '../../../core/avatar/pet_photo.dart';
+import '../../../core/avatar/sample_photos.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
-import '../widgets/account_widgets.dart';
 
-/// Argument used by onboarding / "add a pet": after the studio comes the reveal.
+/// Argument used by onboarding / "add a pet": after the photo screen comes the reveal.
 /// Other features open the studio with a plain String petId (edit, then back).
 class StudioFlow {
   const StudioFlow(this.petId);
   final String petId;
 }
 
-/// 04 · Avatar studio: live animated preview, six option tabs, "Surprise me" dice.
+/// 06 · Profile photo: take or choose a photo of the pet and pick the backdrop it sits on.
+/// The photo itself is shown as it is (there is no automatic cut-out); with no photo the cartoon avatar is used.
+/// The backdrop is saved to `pet.photoBg`.
 class StudioScreen extends StatefulWidget {
   const StudioScreen({super.key});
   @override
   State<StudioScreen> createState() => _StudioScreenState();
 }
 
-class _StudioScreenState extends State<StudioScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _bounce = AnimationController(vsync: this, duration: const Duration(milliseconds: 560));
-  late final CurvedAnimation _bounceCurve = CurvedAnimation(parent: _bounce, curve: PPMotion.spring);
+class _StudioScreenState extends State<StudioScreen> {
   Pet? _pet;
   bool _flow = false;
   bool _init = false;
-  AvatarSpec _spec = const AvatarSpec();
-  String _tab = 'fur';
-
-  static const _tabs = [('species', 'Species'), ('fur', 'Fur'), ('ears', 'Ears'), ('pattern', 'Markings'), ('mood', 'Mood'), ('acc', 'Extras')];
+  String? _bg; // chosen backdrop '#RRGGBB' (null = the pet's default tint)
+  String _tab = 'bg'; // bg | frame
 
   @override
   void didChangeDependencies() {
@@ -50,403 +48,278 @@ class _StudioScreenState extends State<StudioScreen> with SingleTickerProviderSt
     } else {
       _pet = arg is String ? pets.byId(arg) : pets.active;
     }
-    _spec = _pet?.avatar ?? const AvatarSpec();
-  }
-
-  @override
-  void dispose() {
-    _bounceCurve.dispose();
-    _bounce.dispose();
-    super.dispose();
+    _bg = _pet?.photoBg;
   }
 
   String get _name => _pet?.name ?? 'your pet';
 
-  void _set(AvatarSpec s) {
+  String get _shownBg {
+    final p = _pet;
+    return _bg ?? (p == null ? '#F8E9C8' : petTint(p.species, name: p.name));
+  }
+
+  void _setBg(String hex) {
     HapticFeedback.selectionClick();
-    setState(() => _spec = s);
-    if (!PPMotion.reduced(context)) _bounce.forward(from: 0);
+    setState(() => _bg = hex);
   }
 
-  void _random() {
-    final r = math.Random();
-    T pick<T>(List<T> l) => l[r.nextInt(l.length)];
-    _set(
-      AvatarSpec(
-        species: pick(['dog', 'dog', 'cat', 'rabbit']),
-        ears: 'auto',
-        fur: pick(AvatarSpec.furs).$1,
-        pattern: pick(AvatarSpec.patternOptions).$1,
-        mood: pick(AvatarSpec.moodOptions).$1,
-        acc: pick(AvatarSpec.accOptions).$1,
-        accColor: pick(AvatarSpec.accColors).$1,
-      ),
-    );
+  // "Surprise me": a random backdrop other than the current one.
+  void _surprise() {
+    final options = [for (final b in kPhotoBackdrops) if (b.$2 != _bg) b.$2];
+    _setBg(options[math.Random().nextInt(options.length)]);
   }
 
-  void _done() {
+  // The photo sheet copies the new photo into the app's folder and deletes the old one at once,
+  // so the pet is updated straight away (not on "Save photo") to never point at a deleted file.
+  Future<void> _choosePhoto() async {
+    final p = _pet;
+    if (p == null) return;
+    final r = await choosePetPhoto(context, petId: p.id, petName: p.name, current: p.photoPath);
+    if (r == null || !mounted) return;
+    setState(() {
+      p.photoPath = switch (r) {
+        PetPhotoPicked(:final path) => path,
+        PetPhotoRemoved() => null,
+      };
+    });
+    context.appRead.pets.update(p);
+  }
+
+  // Back to the cartoon: forget the photo (and delete the copy in the app's own folder, as the photo sheet does).
+  Future<void> _useCartoon() async {
+    final p = _pet;
+    final path = p?.photoPath;
+    if (p == null || path == null) return;
+    setState(() => p.photoPath = null);
+    context.appRead.pets.update(p);
+    if (path.contains('/pet_photos/')) {
+      try {
+        final f = File(path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
+
+  void _save() {
     final p = _pet;
     final nav = Navigator.of(context);
     if (p != null) {
-      p.avatar = _spec;
+      p.photoBg = _bg;
       context.appRead.pets.update(p);
     }
     if (_flow && p != null) {
       nav.pushReplacementNamed(Routes.reveal, arguments: p.id);
     } else {
-      toastPP(context, "$_name's new look is saved");
+      toastPP(context, "$_name's photo is saved");
       nav.pop();
     }
   }
 
-  // ---------------------------------------------------------------- preview
-  Widget _preview(double size) {
+  // ---------------------------------------------------------------- panels
+  Widget _swatch(String name, String hex) {
     final c = context.pp;
-    final t = _bounceCurve;
-    return AnimatedBuilder(
-      animation: _bounce,
-      builder: (_, child) {
-        // keyframes: none → up 16 & squash → settle → none
-        final v = _bounce.isAnimating ? t.value : 1.0;
-        double dy = 0, sx = 1, sy = 1;
-        if (v < .33) {
-          final k = v / .33;
-          dy = -16 * k;
-          sx = 1 + .05 * k;
-          sy = 1 - .05 * k;
-        } else if (v < .66) {
-          final k = (v - .33) / .33;
-          dy = -16 * (1 - k);
-          sx = 1.05 - .08 * k;
-          sy = .95 + .08 * k;
-        } else if (v < 1) {
-          final k = ((v - .66) / .34).clamp(0.0, 1.0);
-          sx = .97 + .03 * k;
-          sy = 1.03 - .03 * k;
-        }
-        return Transform.translate(
-          offset: Offset(0, dy),
-          child: Transform(alignment: Alignment.bottomCenter, transform: Matrix4.diagonal3Values(sx, sy, 1), child: child),
-        );
-      },
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
-        children: [
-          Positioned(
-            left: size * .2,
-            right: size * .2,
-            bottom: -14,
-            child: Container(
-              height: 18,
-              decoration: BoxDecoration(color: c.ink.withValues(alpha: .18), borderRadius: const BorderRadius.all(Radius.elliptical(100, 9))),
-            ),
-          ),
-          PetAvatar(spec: _spec, size: size, background: '#FFFFFF', animate: true, label: "$_name's avatar preview"),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- option panels
-  Widget _optionTile(String label, AvatarSpec s, bool on, double h, double avatarSize, int i) {
-    final c = context.pp;
-    return PPEnter(
-      key: ValueKey('$_tab-$label'),
-      index: i,
-      child: PPTap(
-        onTap: () => _set(s),
-        selected: on,
-        semanticLabel: label,
-        child: AnimatedContainer(
-          duration: PPMotion.select,
-          height: h,
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: on ? c.ink : c.line, width: on ? 2.5 : 1.5),
-            boxShadow: on ? const [BoxShadow(color: Color(0x241F3A2E), blurRadius: 16, offset: Offset(0, 6))] : null,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              PetAvatar(spec: s, size: avatarSize, background: '#EEF2E6', animate: false, label: label),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: PPText.text(12, weight: 700, color: c.ink),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _swatch(String hex, String label, bool on, double size, VoidCallback onTap) {
-    final c = context.pp;
-    final light = ['#EFD9B4', '#F4F1EC', '#A9AFB5', '#F5C04A'].contains(hex.toUpperCase());
+    final on = hex == _bg;
     return PPTap(
-      onTap: onTap,
+      onTap: () => _setBg(hex),
       selected: on,
-      semanticLabel: label,
-      child: AnimatedContainer(
-        duration: PPMotion.select,
-        curve: PPMotion.spring,
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: hexColor(hex),
-          shape: BoxShape.circle,
-          border: Border.all(color: on ? Colors.white : c.ink.withValues(alpha: .15), width: on ? 3 : 1.5),
-          boxShadow: on ? [BoxShadow(color: c.ink, spreadRadius: 2.5)] : null,
+      semanticLabel: '$name backdrop',
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        AnimatedContainer(
+          duration: PPMotion.select,
+          width: 48,
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: hexColor(hex),
+            shape: BoxShape.circle,
+            boxShadow: on ? [BoxShadow(color: c.surface3, spreadRadius: 3), BoxShadow(color: c.ink, spreadRadius: 5)] : [BoxShadow(color: c.line2, spreadRadius: 1)],
+          ),
+          child: on ? PPIcon(PPIcons.check, size: 20, color: name == 'Night' ? Colors.white : PPColors.onYolk) : null,
         ),
-        child: on ? PPIcon(PPIcons.check, size: 20, color: light ? const Color(0xFF1F3A2E) : Colors.white) : null,
-      ),
+        const SizedBox(height: 6),
+        Text(name, style: PPText.text(12, weight: 600, color: c.ink2)),
+      ]),
     );
   }
 
-  Widget _panel() {
+  Widget _backdrops() {
     final c = context.pp;
-    final m = _spec;
-    if (_tab == 'fur') {
-      final furs = AvatarSpec.furs;
-      final label = furs.where((f) => f.$1 == m.fur).firstOrNull?.$2 ?? 'Custom';
-      Widget row(int from) => Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [for (final (hex, l) in furs.sublist(from, from + 4)) _swatch(hex, l, m.fur == hex, 56, () => _set(m.copyWith(fur: hex)))],
-      );
-      return Column(
-        key: const ValueKey('fur'),
-        children: [
-          row(0),
-          const SizedBox(height: 14),
-          row(4),
-          const SizedBox(height: 14),
-          Text.rich(
-            TextSpan(
-              children: [
-                const TextSpan(text: 'Fur: '),
-                TextSpan(
-                  text: label,
-                  style: TextStyle(color: c.ink, fontWeight: FontWeight.w800),
-                ),
-                const TextSpan(text: '. Ears and markings shade to match.'),
-              ],
-            ),
-            textAlign: TextAlign.center,
-            style: PPText.text(14, color: c.muted),
-          ),
-        ],
-      );
-    }
+    final p = _pet;
+    final name = kPhotoBackdrops.where((b) => b.$2 == _shownBg).firstOrNull?.$1 ?? 'Brand tint';
+    final own = p?.photoPath != null && !p!.photoPath!.startsWith('asset:');
+    final note = p?.photoPath == null
+        ? ' Shows behind $_name\'s cartoon.'
+        : own
+            ? ' Your photo is shown as it is.'
+            : ' $_name\'s photo sits on top.';
+    Widget row(int from) => Row(children: [for (final (n, hex) in kPhotoBackdrops.sublist(from, from + 4)) Expanded(child: Center(child: _swatch(n, hex)))]);
+    return Column(key: const ValueKey('bg'), mainAxisSize: MainAxisSize.min, children: [
+      row(0),
+      const SizedBox(height: 14),
+      row(4),
+      const SizedBox(height: 8),
+      Text.rich(
+        TextSpan(children: [
+          const TextSpan(text: 'Backdrop: '),
+          TextSpan(text: name, style: TextStyle(color: c.ink, fontWeight: FontWeight.w700)),
+          TextSpan(text: '.$note'),
+        ]),
+        textAlign: TextAlign.center,
+        maxLines: 2,
+        style: PPText.xs.copyWith(color: c.muted),
+      ),
+    ]);
+  }
 
-    final opts = switch (_tab) {
-      'species' => AvatarSpec.speciesOptions,
-      'ears' => AvatarSpec.earOptions,
-      'pattern' => AvatarSpec.patternOptions,
-      'mood' => AvatarSpec.moodOptions,
-      _ => AvatarSpec.accOptions,
-    };
-    final five = _tab == 'acc';
-    final cur = switch (_tab) {
-      'species' => m.species,
-      'ears' => m.effectiveEars,
-      'pattern' => m.pattern,
-      'mood' => m.mood,
-      _ => m.acc,
-    };
-    AvatarSpec withOpt(String k) => switch (_tab) {
-      'species' => m.copyWith(species: k, ears: 'auto'),
-      'ears' => m.copyWith(ears: k),
-      'pattern' => m.copyWith(pattern: k),
-      'mood' => m.copyWith(mood: k),
-      _ => m.copyWith(acc: k),
-    };
-    final cols = five ? 5 : 4;
-    final gap = five ? 8.0 : 10.0;
-    return Column(
-      key: ValueKey(_tab),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            for (var i = 0; i < cols; i++) ...[
-              if (i > 0) SizedBox(width: gap),
-              Expanded(child: i < opts.length ? _optionTile(opts[i].$2, withOpt(opts[i].$1), cur == opts[i].$1, five ? 82 : 92, five ? 46 : 58, i) : const SizedBox()),
-            ],
-          ],
-        ),
-        if (five && m.acc != 'none') ...[
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Text('Color', style: PPText.text(13, weight: 700, color: c.muted)),
-              const SizedBox(width: 6),
-              for (final (hex, l) in AvatarSpec.accColors) ...[const SizedBox(width: 6), _swatch(hex, l, m.accColor == hex, 40, () => _set(m.copyWith(accColor: hex)))],
-            ],
+  // "Frame": what fills the circle, the pet's photo or the cartoon avatar.
+  Widget _frames() {
+    final c = context.pp;
+    final p = _pet;
+    if (p == null) return const SizedBox.shrink();
+    final hasPhoto = p.photoPath != null;
+    Widget tile(String label, bool on, Widget pic, VoidCallback onTap) => Expanded(
+          child: PPTap(
+            onTap: onTap,
+            selected: on,
+            semanticLabel: label,
+            child: AnimatedContainer(
+              duration: PPMotion.select,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: BoxDecoration(
+                color: on ? c.btn : c.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: on ? Colors.transparent : c.line),
+              ),
+              child: Column(children: [
+                pic,
+                const SizedBox(height: 8),
+                Text(label, style: PPText.text(13, weight: 600, color: on ? c.btnFg : c.ink)),
+              ]),
+            ),
           ),
-        ],
-      ],
-    );
+        );
+    return Column(key: const ValueKey('frame'), mainAxisSize: MainAxisSize.min, children: [
+      Row(children: [
+        tile(
+          'Photo',
+          hasPhoto,
+          hasPhoto
+              ? PetAvatar(spec: p.avatar, photo: p.photoPath, size: 72, background: _shownBg, animate: false, label: '')
+              : Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(color: hexColor(_shownBg), shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child: PPIcon(PPIcons.camera, size: 26, color: _shownBg == '#2A2C36' ? Colors.white : PPColors.onYolk),
+                ),
+          _choosePhoto,
+        ),
+        const SizedBox(width: 10),
+        const SizedBox(width: 10),
+        tile('Cartoon', !hasPhoto, PetAvatar(spec: p.avatar, size: 72, background: _shownBg, animate: false, label: ''), hasPhoto ? _useCartoon : () {}),
+      ]),
+      const SizedBox(height: 10),
+      Text(hasPhoto ? 'Tap Cartoon to go back to $_name\'s drawn avatar.' : 'Add a photo with the camera or from your photos.',
+          textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final top = MediaQuery.paddingOf(context).top;
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final bg =
-        '<svg viewBox="0 0 390 480" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">'
-        '<circle cx="195" cy="250" r="170" fill="${c.isDark ? colorHex(c.soft) : '#E4EBD9'}"/>'
-        '<circle cx="195" cy="250" r="120" fill="${c.isDark ? colorHex(c.line) : '#DDE7CF'}"/>'
-        '<path d="M0 400 C90 372 160 384 220 394 C290 406 340 392 390 380 L390 480 L0 480Z" fill="${c.isDark ? colorHex(c.surface) : '#CBDAB9'}"/></svg>';
-
-    final header = _flow
-        ? OnboardingBar(
-            step: 3,
-            trailing: PPTap(
-              onTap: () => popToRoot(context),
-              semanticLabel: 'Skip',
-              child: SizedBox(
-                height: 44,
-                child: Center(
-                  child: Text('Skip', style: PPText.text(16, weight: 700, color: c.ink)),
-                ),
-              ),
-            ),
-          )
-        : Row(
-            children: [
-              PPIconButton(PPIcons.back, label: 'Back', square: true, onTap: () => Navigator.of(context).maybePop()),
-              Expanded(
-                child: Center(
-                  child: Text('Edit avatar', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
-                ),
-              ),
-              const SizedBox(width: 44),
-            ],
-          );
-
+    final p = _pet;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       backgroundColor: c.ground,
-      body: Column(
-        children: [
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(child: SvgPicture.string(bg, fit: BoxFit.cover)),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(24, top + 12, 24, 14),
-                  child: Column(
-                    children: [
-                      header,
-                      const SizedBox(height: 10),
-                      PPEnter(
-                        child: Text(
-                          'Make it look like $_name',
-                          textAlign: TextAlign.center,
-                          style: PPText.screenTitle.copyWith(color: c.ink),
-                        ),
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, box) {
-                            final size = math.min(232.0, math.max(120.0, box.maxHeight - 70));
-                            return Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    _preview(size),
-                                    const SizedBox(height: 22),
-                                    Container(
-                                      height: 34,
-                                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                                      decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(999)),
-                                      alignment: Alignment.center,
-                                      child: Text(_name, style: PPText.display(16, color: c.onInk)),
-                                    ),
-                                  ],
-                                ),
-                                Positioned(
-                                  right: 4,
-                                  bottom: 50,
-                                  child: PPIconButton(PPIcons.dice, label: 'Surprise me', square: true, size: 48, iconSize: 24, onTap: _random),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          // nav bar: back · "Profile photo / For Milo" · dice
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+            child: SizedBox(
+              height: 52,
+              child: Row(children: [
+                PPIconButton(PPIcons.back, label: 'Back', onTap: () => Navigator.of(context).maybePop()),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('Profile photo', style: PPText.h4.copyWith(color: c.ink)),
+                    Text('For $_name', style: PPText.text(12, color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
                 ),
-              ],
+                const SizedBox(width: 10),
+                PPIconButton(PPIcons.dice, label: 'Surprise me: random backdrop', onTap: _surprise),
+              ]),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: PPEnter(child: Text('Make it look\nlike $_name.', style: PPText.d2.copyWith(color: c.ink))),
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(builder: (context, box) {
+              final size = math.min(250.0, box.maxHeight - 24).clamp(80.0, 250.0);
+              return Center(
+                child: p == null
+                    ? const SizedBox.shrink()
+                    : AnimatedSwitcher(
+                        duration: PPMotion.select,
+                        child: PetAvatar(
+                          key: ValueKey('${p.photoPath}|$_shownBg'),
+                          spec: p.avatar,
+                          photo: p.photoPath,
+                          size: size,
+                          background: _shownBg,
+                          animate: p.photoPath == null,
+                          label: "$_name's profile photo",
+                        ),
+                      ),
+              );
+            }),
+          ),
+          // the sheet (design: surface, radius 32, handle, chips + camera/photos buttons, 8 swatches, Save photo)
           Container(
             decoration: BoxDecoration(
               color: c.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-              boxShadow: const [BoxShadow(color: Color(0x141F3A2E), blurRadius: 30, offset: Offset(0, -8))],
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+              boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 40, spreadRadius: -20, offset: Offset(0, -10))],
             ),
-            padding: EdgeInsets.only(top: 10, bottom: 16 + bottom),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 5,
-                    decoration: BoxDecoration(color: c.line, borderRadius: BorderRadius.circular(3)),
-                  ),
-                ),
-                SizedBox(
-                  height: 60,
-                  child: ListView(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 30 + bottomPad),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(child: Container(width: 40, height: 5, decoration: BoxDecoration(color: c.line2, borderRadius: BorderRadius.circular(3)))),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(
+                  child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                    children: [
-                      for (final (k, l) in _tabs) ...[
-                        PPTap(
-                          onTap: () => setState(() => _tab = k),
-                          selected: _tab == k,
-                          semanticLabel: l,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            height: 40,
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(color: _tab == k ? c.ink : c.ground, borderRadius: BorderRadius.circular(999)),
-                            child: Text(
-                              l,
-                              style: PPText.text(15, weight: _tab == k ? 800 : 600, color: _tab == k ? c.onInk : c.ink),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                    ],
+                    child: Row(children: [
+                      PPChip('Background', selected: _tab == 'bg', expand: false, onTap: () => setState(() => _tab = 'bg')),
+                      const SizedBox(width: 8),
+                      PPChip('Frame', selected: _tab == 'frame', expand: false, onTap: () => setState(() => _tab = 'frame')),
+                    ]),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                  child: AnimatedSize(duration: const Duration(milliseconds: 250), curve: PPMotion.standard, alignment: Alignment.topCenter, child: _panel()),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: PPButton(_flow ? "That's $_name!" : 'Save look', trailingIcon: PPIcons.check, onTap: _done),
-                ),
-              ],
-            ),
+                const SizedBox(width: 8),
+                PPIconButton(PPIcons.camera, label: 'Take a photo', iconSize: 18, onTap: _choosePhoto),
+                const SizedBox(width: 8),
+                PPIconButton(PPIcons.image, label: 'Choose from your photos', iconSize: 18, onTap: _choosePhoto),
+              ]),
+              const SizedBox(height: 18),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                curve: PPMotion.standard,
+                alignment: Alignment.topCenter,
+                child: _tab == 'bg' ? _backdrops() : _frames(),
+              ),
+              const SizedBox(height: 18),
+              PPButton('Save photo', onTap: _save),
+            ]),
           ),
-        ],
+        ]),
       ),
     );
   }

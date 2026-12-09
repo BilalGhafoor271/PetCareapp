@@ -16,17 +16,18 @@ AvatarSpec _av(dynamic v) => AvatarSpec.fromJson((v as Map?)?.cast<String, dynam
 
 /// A reply under a post, or a sighting under a lost/found report.
 class Reply {
-  Reply({required this.by, required this.text, required this.t, this.mine = false});
+  Reply({required this.by, required this.text, required this.t, this.mine = false, this.km});
   final String by;
   final String text;
   final DateTime t;
   final bool mine;
-  Map<String, dynamic> toJson() => {'by': by, 'text': text, 't': t.toIso8601String(), 'mine': mine};
-  factory Reply.fromJson(Map<String, dynamic> j) => Reply(by: j['by'] ?? '', text: j['text'] ?? '', t: _d(j['t']), mine: j['mine'] ?? false);
+  final double? km; // sightings: how far from the owner's home
+  Map<String, dynamic> toJson() => {'by': by, 'text': text, 't': t.toIso8601String(), 'mine': mine, if (km != null) 'km': km};
+  factory Reply.fromJson(Map<String, dynamic> j) => Reply(by: j['by'] ?? '', text: j['text'] ?? '', t: _d(j['t']), mine: j['mine'] ?? false, km: (j['km'] as num?)?.toDouble());
 }
 
 class Post {
-  Post({required this.id, required this.roomId, required this.by, required this.petName, required this.avatar, required this.text, required this.t, this.likes = 0, this.liked = false, List<Reply>? replies, this.mine = false})
+  Post({required this.id, required this.roomId, required this.by, required this.petName, required this.avatar, required this.text, required this.t, this.likes = 0, this.liked = false, List<Reply>? replies, this.mine = false, this.photo, this.area = ''})
       : replies = replies ?? [];
   final String id;
   final String roomId;
@@ -39,6 +40,8 @@ class Post {
   bool liked;
   final List<Reply> replies;
   final bool mine;
+  final String? photo; // a photo on this phone (own posts)
+  final String area; // optional neighbourhood the post is about
 
   String get who => petName.isEmpty ? by : '$by and $petName';
   int get likeCount => likes + (liked ? 1 : 0);
@@ -46,23 +49,32 @@ class Post {
   Map<String, dynamic> toJson() => {
         'id': id, 'roomId': roomId, 'by': by, 'petName': petName, 'avatar': avatar.toJson(), 'text': text, 't': t.toIso8601String(),
         'likes': likes, 'liked': liked, 'replies': replies.map((r) => r.toJson()).toList(), 'mine': mine,
+        if (photo != null) 'photo': photo, if (area.isNotEmpty) 'area': area,
       };
   factory Post.fromJson(Map<String, dynamic> j) => Post(
         id: j['id'], roomId: j['roomId'] ?? '', by: j['by'] ?? '', petName: j['petName'] ?? '', avatar: _av(j['avatar']), text: j['text'] ?? '', t: _d(j['t']),
         likes: j['likes'] ?? 0, liked: j['liked'] ?? false, replies: _maps(j['replies']).map(Reply.fromJson).toList(), mine: j['mine'] ?? false,
+        photo: j['photo'] as String?, area: j['area'] ?? '',
       );
 }
 
 class Room {
-  Room({required this.id, required this.name, required this.desc, required this.members, required this.style, this.joined = false});
+  Room({required this.id, required this.name, required this.desc, required this.members, required this.style, this.joined = false, this.pet = '', this.fresh = 0});
   final String id;
   final String name;
   final String desc;
   int members;
-  final int style; // 0 ink, 1 tangerine soft, 2 sky soft, 3 leaf soft (card colour on the tab)
+  final int style; // card tint on the tab: 0 amber, 1 sky, 2 sage, 3 clay
   bool joined;
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'desc': desc, 'members': members, 'style': style, 'joined': joined};
-  factory Room.fromJson(Map<String, dynamic> j) => Room(id: j['id'], name: j['name'] ?? '', desc: j['desc'] ?? '', members: j['members'] ?? 0, style: j['style'] ?? 0, joined: j['joined'] ?? false);
+  final String pet; // sample pet whose photo stands for the room ("Biscuit")
+  int fresh; // posts since the room was last opened
+
+  /// The room's face: its own pet, or a sample pet for rooms saved before rooms had one.
+  String get face => pet.isNotEmpty ? pet : const {'beagle': 'Biscuit', 'cats': 'Miso', 'walkers': 'Bruno', 'puppy': 'Coco', 'senior': 'Bella', 'itchy': 'Max', 'small': 'Clover'}[id] ?? '';
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'desc': desc, 'members': members, 'style': style, 'joined': joined, 'pet': pet, 'fresh': fresh};
+  factory Room.fromJson(Map<String, dynamic> j) => Room(
+      id: j['id'], name: j['name'] ?? '', desc: j['desc'] ?? '', members: j['members'] ?? 0, style: j['style'] ?? 0, joined: j['joined'] ?? false, pet: j['pet'] ?? '', fresh: j['fresh'] ?? 0);
 }
 
 /// A lost or found report (cross-feature API: id, name, species, area, when, kind).
@@ -83,6 +95,9 @@ class LostPet {
     this.petId,
     this.mine = false,
     List<Reply>? sightings,
+    this.looks = '',
+    this.photo,
+    this.since,
   })  : avatar = avatar ?? AvatarSpec.forSpecies(species),
         sightings = sightings ?? [];
 
@@ -101,6 +116,12 @@ class LostPet {
   final String? petId; // the user's own pet, when they reported it lost
   final bool mine;
   final List<Reply> sightings;
+  final String looks; // short description for lists: "ginger cat"
+  final String? photo; // a photo on this phone (own found reports)
+  final int? since; // year the poster joined
+
+  /// "Luna · ginger cat", or just the name.
+  String get title => looks.isEmpty ? name : '$name · $looks';
 
   bool get isLost => kind == 'lost';
   bool get open => status == 'open';
@@ -108,24 +129,38 @@ class LostPet {
   Map<String, dynamic> toJson() => {
         'id': id, 'kind': kind, 'name': name, 'species': species, 'area': area, 'when': when.toIso8601String(), 'desc': desc, 'distKm': distKm,
         'by': by, 'phone': phone, 'avatar': avatar.toJson(), 'status': status, 'petId': petId, 'mine': mine, 'sightings': sightings.map((s) => s.toJson()).toList(),
+        if (looks.isNotEmpty) 'looks': looks, if (photo != null) 'photo': photo, if (since != null) 'since': since,
       };
   factory LostPet.fromJson(Map<String, dynamic> j) => LostPet(
         id: j['id'], kind: j['kind'] ?? 'lost', name: j['name'] ?? '', species: j['species'] ?? 'dog', area: j['area'] ?? '', when: _d(j['when']), desc: j['desc'] ?? '',
         distKm: (j['distKm'] as num?)?.toDouble() ?? 0.5, by: j['by'] ?? '', phone: j['phone'] ?? '', avatar: _av(j['avatar']), status: j['status'] ?? 'open',
         petId: j['petId'], mine: j['mine'] ?? false, sightings: _maps(j['sightings']).map(Reply.fromJson).toList(),
+        looks: j['looks'] ?? '', photo: j['photo'] as String?, since: j['since'] as int?,
       );
 }
 
 class AdoptListing {
-  AdoptListing({required this.id, required this.name, required this.species, required this.breed, required this.age, required this.area, required this.by, required this.desc, required this.avatar, this.traits = const [], this.saved = false});
+  AdoptListing({required this.id, required this.name, required this.species, required this.breed, required this.age, required this.area, required this.by, required this.desc, required this.avatar, this.traits = const [], this.saved = false, this.size = '', this.sex = '', this.distKm = 0, this.replies = ''});
   final String id, name, species, breed, age, area, by, desc;
   final AvatarSpec avatar;
   final List<String> traits;
   bool saved;
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'species': species, 'breed': breed, 'age': age, 'area': area, 'by': by, 'desc': desc, 'avatar': avatar.toJson(), 'traits': traits, 'saved': saved};
+  final String size; // 'Small' | 'Medium' | 'Large' ('' = not given)
+  final String sex; // 'm' | 'f' | ''
+  final double distKm;
+  final String replies; // how fast the lister usually replies: "about a day"
+
+  String get sexLabel => switch (sex) { 'm' => 'Male', 'f' => 'Female', _ => '' };
+  bool get small => const ['rabbit', 'guinea', 'hamster', 'ferret', 'bird'].contains(species);
+
+  Map<String, dynamic> toJson() => {
+        'id': id, 'name': name, 'species': species, 'breed': breed, 'age': age, 'area': area, 'by': by, 'desc': desc, 'avatar': avatar.toJson(), 'traits': traits, 'saved': saved,
+        'size': size, 'sex': sex, 'distKm': distKm, 'replies': replies,
+      };
   factory AdoptListing.fromJson(Map<String, dynamic> j) => AdoptListing(
         id: j['id'], name: j['name'] ?? '', species: j['species'] ?? 'dog', breed: j['breed'] ?? '', age: j['age'] ?? '', area: j['area'] ?? '', by: j['by'] ?? '', desc: j['desc'] ?? '',
         avatar: _av(j['avatar']), traits: ((j['traits'] as List?) ?? const []).cast<String>(), saved: j['saved'] ?? false,
+        size: j['size'] ?? '', sex: j['sex'] ?? '', distKm: (j['distKm'] as num?)?.toDouble() ?? 0, replies: j['replies'] ?? '',
       );
 }
 
@@ -161,17 +196,28 @@ class BreedListing {
 }
 
 class Msg {
-  Msg({required this.from, required this.text, required this.t});
+  Msg({required this.from, required this.text, required this.t, this.photo});
   final String from; // 'me' | 'peer' | 'sys'
   final String text;
   final DateTime t;
+  final String? photo; // a photo on this phone
   bool get mine => from == 'me';
-  Map<String, dynamic> toJson() => {'from': from, 'text': text, 't': t.toIso8601String()};
-  factory Msg.fromJson(Map<String, dynamic> j) => Msg(from: j['from'] ?? 'peer', text: j['text'] ?? '', t: _d(j['t']));
+  Map<String, dynamic> toJson() => {'from': from, 'text': text, 't': t.toIso8601String(), if (photo != null) 'photo': photo};
+  factory Msg.fromJson(Map<String, dynamic> j) => Msg(from: j['from'] ?? 'peer', text: j['text'] ?? '', t: _d(j['t']), photo: j['photo'] as String?);
+}
+
+/// A meet-up agreed in a chat ("Sat, Dec 12 · 10:00 AM · Oak Park, north gate").
+class MeetUp {
+  MeetUp({required this.t, required this.place, this.added = false});
+  final DateTime t;
+  final String place;
+  bool added; // the user saved it
+  Map<String, dynamic> toJson() => {'t': t.toIso8601String(), 'place': place, 'added': added};
+  factory MeetUp.fromJson(Map<String, dynamic> j) => MeetUp(t: _d(j['t']), place: j['place'] ?? '', added: j['added'] ?? false);
 }
 
 class MsgThread {
-  MsgThread({required this.id, required this.peerType, required this.peerId, required this.peerName, this.about = '', this.unread = 0, List<Msg>? msgs, this.replies = 0}) : msgs = msgs ?? [];
+  MsgThread({required this.id, required this.peerType, required this.peerId, required this.peerName, this.about = '', this.unread = 0, List<Msg>? msgs, this.replies = 0, this.peerPet = '', this.meet}) : msgs = msgs ?? [];
   final String id;
   final String peerType; // 'adopt' | 'lost' | 'breed' | 'neighbour'
   final String peerId;
@@ -180,14 +226,24 @@ class MsgThread {
   int unread;
   final List<Msg> msgs;
   int replies; // canned replies sent so far (cycles through the list)
+  final String peerPet; // the other person's own pet (neighbours), e.g. "Biscuit"
+  MeetUp? meet;
+
+  /// The pet shown next to the other person: their own pet, or the listed pet the chat is about.
+  String get pet => peerPet.isNotEmpty ? peerPet : (peerType == 'neighbour' ? (RegExp(r'\((.+)\)$').firstMatch(peerName)?.group(1) ?? '') : about);
+
+  /// "Hira", "Ayesha" (a trailing initial is dropped), "Shelter Home".
+  String get peerShort => peerName.replaceAll(RegExp(r'\s*\(.*\)$'), '').replaceAll(RegExp(r'\s+[A-Z]\.$'), '').trim();
 
   Msg? get last => msgs.isEmpty ? null : msgs.last;
   DateTime get lastAt => last?.t ?? DateTime.fromMillisecondsSinceEpoch(0);
 
-  Map<String, dynamic> toJson() => {'id': id, 'peerType': peerType, 'peerId': peerId, 'peerName': peerName, 'about': about, 'unread': unread, 'msgs': msgs.map((m) => m.toJson()).toList(), 'replies': replies};
+  Map<String, dynamic> toJson() => {'id': id, 'peerType': peerType, 'peerId': peerId, 'peerName': peerName, 'about': about, 'unread': unread, 'msgs': msgs.map((m) => m.toJson()).toList(), 'replies': replies,
+        if (peerPet.isNotEmpty) 'peerPet': peerPet, if (meet != null) 'meet': meet!.toJson()};
   factory MsgThread.fromJson(Map<String, dynamic> j) => MsgThread(
         id: j['id'], peerType: j['peerType'] ?? 'neighbour', peerId: j['peerId'] ?? '', peerName: j['peerName'] ?? '', about: j['about'] ?? '', unread: j['unread'] ?? 0,
         msgs: _maps(j['msgs']).map(Msg.fromJson).toList(), replies: j['replies'] ?? 0,
+        peerPet: j['peerPet'] ?? '', meet: j['meet'] is Map ? MeetUp.fromJson((j['meet'] as Map).cast<String, dynamic>()) : null,
       );
 }
 
@@ -201,14 +257,22 @@ class ContentReport {
 
 /// QR tag settings for one of the user's pets.
 class PetTag {
-  PetTag({required this.code, this.message = 'Friendly. Please help me get home.', this.lost = false, List<Reply>? scans}) : scans = scans ?? [];
+  PetTag({required this.code, this.message = 'Friendly. Please help me get home.', this.lost = false, List<Reply>? scans, this.showName = true, this.showMessage = true, this.showAllergies = true, this.showPhone = false})
+      : scans = scans ?? [];
   final String code; // "PP-7K2F"
   String message;
   bool lost;
   final List<Reply> scans; // by = where, text = note
-  Map<String, dynamic> toJson() => {'code': code, 'message': message, 'lost': lost, 'scans': scans.map((s) => s.toJson()).toList()};
-  factory PetTag.fromJson(Map<String, dynamic> j) =>
-      PetTag(code: j['code'] ?? 'PP-0000', message: j['message'] ?? '', lost: j['lost'] ?? false, scans: _maps(j['scans']).map(Reply.fromJson).toList());
+  // what the tag shows ("On the tag")
+  bool showName, showMessage, showAllergies, showPhone;
+  Map<String, dynamic> toJson() => {
+        'code': code, 'message': message, 'lost': lost, 'scans': scans.map((s) => s.toJson()).toList(),
+        'showName': showName, 'showMessage': showMessage, 'showAllergies': showAllergies, 'showPhone': showPhone,
+      };
+  factory PetTag.fromJson(Map<String, dynamic> j) => PetTag(
+        code: j['code'] ?? 'PP-0000', message: j['message'] ?? '', lost: j['lost'] ?? false, scans: _maps(j['scans']).map(Reply.fromJson).toList(),
+        showName: j['showName'] ?? true, showMessage: j['showMessage'] ?? true, showAllergies: j['showAllergies'] ?? true, showPhone: j['showPhone'] ?? false,
+      );
 }
 
 /// Community data: rooms, posts, lost & found, adoption, messages, reports and pet tags.
@@ -256,6 +320,12 @@ class CommunityStore extends Repo {
     return recent.take(limit).toList();
   }
 
+  /// Posts from the rooms the user joined, newest first (the Rooms tab feed).
+  List<Post> feed({int limit = 4}) {
+    final joined = {for (final r in rooms) if (r.joined) r.id};
+    return (posts.where((p) => joined.contains(p.roomId)).toList()..sort((a, b) => b.t.compareTo(a.t))).take(limit).toList();
+  }
+
   Post? post(String id) => posts.where((p) => p.id == id).firstOrNull;
   LostPet? lostById(String? id) => lost.where((l) => l.id == id).firstOrNull;
   List<LostPet> openLost({String filter = 'all'}) {
@@ -292,8 +362,16 @@ class CommunityStore extends Repo {
     save();
   }
 
-  Post addPost({required String roomId, required String text, required String by, required String petName, required AvatarSpec avatar}) {
-    final p = Post(id: newId('po'), roomId: roomId, by: by, petName: petName, avatar: avatar, text: text.trim(), t: DateTime.now(), mine: true);
+  /// The user opened a room: its "new" count is cleared.
+  void markRoomSeen(String roomId) {
+    final r = room(roomId);
+    if (r == null || r.fresh == 0) return;
+    r.fresh = 0;
+    save();
+  }
+
+  Post addPost({required String roomId, required String text, required String by, required String petName, required AvatarSpec avatar, String? photo, String area = ''}) {
+    final p = Post(id: newId('po'), roomId: roomId, by: by, petName: petName, avatar: avatar, text: text.trim(), t: DateTime.now(), mine: true, photo: photo, area: area.trim());
     posts.add(p);
     final r = room(roomId);
     if (r != null && !r.joined) {
@@ -320,7 +398,7 @@ class CommunityStore extends Repo {
 
   /// Saves a new report on this phone. A pet that already has an open lost report gets that report back
   /// (no duplicates).
-  LostPet reportLost({required String kind, required String name, required String species, required String area, required String desc, required String by, required String phone, AvatarSpec? avatar, String? petId}) {
+  LostPet reportLost({required String kind, required String name, required String species, required String area, required String desc, required String by, required String phone, AvatarSpec? avatar, String? petId, String looks = '', String? photo}) {
     if (kind == 'lost' && petId != null) {
       final open = lostReportFor(petId);
       if (open != null) return open;
@@ -339,6 +417,8 @@ class CommunityStore extends Repo {
       avatar: avatar,
       petId: petId,
       mine: true,
+      looks: looks,
+      photo: photo,
     );
     lost.insert(0, l);
     if (petId != null && kind == 'lost') tagFor(petId).lost = true;
@@ -463,10 +543,10 @@ class CommunityStore extends Repo {
 
 
   /// Send a message. It is saved on this phone; nobody answers automatically.
-  void send(String threadId, String text) {
+  void send(String threadId, String text, {String? photo}) {
     final t = thread(threadId);
-    if (t == null || text.trim().isEmpty) return;
-    t.msgs.add(Msg(from: 'me', text: text.trim(), t: DateTime.now()));
+    if (t == null || (text.trim().isEmpty && photo == null)) return;
+    t.msgs.add(Msg(from: 'me', text: text.trim(), t: DateTime.now(), photo: photo));
     save();
   }
 
@@ -487,6 +567,30 @@ class CommunityStore extends Repo {
   /// Demo: what happens when a finder shares their location from the tag page.
   void tagScanned(String petId, String where) {
     tagFor(petId).scans.insert(0, Reply(by: where, text: 'Someone is helping', t: DateTime.now()));
+    save();
+  }
+
+  /// Turn one line of the tag on or off: 'name' | 'message' | 'allergies' | 'phone'.
+  void setTagShows(String petId, String what, bool v) {
+    final t = tagFor(petId);
+    switch (what) {
+      case 'name':
+        t.showName = v;
+      case 'message':
+        t.showMessage = v;
+      case 'allergies':
+        t.showAllergies = v;
+      case 'phone':
+        t.showPhone = v;
+    }
+    save();
+  }
+
+  /// Save (or un-save) the meet-up planned in a chat.
+  void toggleMeetUp(String threadId) {
+    final m = thread(threadId)?.meet;
+    if (m == null) return;
+    m.added = !m.added;
     save();
   }
 
@@ -552,12 +656,11 @@ class CommunityStore extends Repo {
     BreedListing b(String id, String name, String species, String breed, String sex, double age, String area, double km, String by, String note, AvatarSpec av, List<String> traits) =>
         BreedListing(id: id, name: name, species: species, breed: breed, sex: sex, ageYears: age, area: area, distKm: km, by: by, note: note, avatar: av, traits: traits);
     breeding.addAll([
-      b('br_max', 'Max', 'dog', 'Labrador Retriever', 'm', 3.2, 'Oak Park', 1.2, 'Ali', 'Friendly and gentle. Loves water and other dogs.', const AvatarSpec(species: 'dog', fur: '#E8C27A', pattern: 'none', mood: 'happy', acc: 'collar', accColor: '#2F7A4F'), ['Vaccinated', 'Health checked', 'Calm']),
-      b('br_bella', 'Bella', 'dog', 'Labrador Retriever', 'f', 2.6, 'Riverside', 2.4, 'Sana', 'Sweet and playful. First litter.', const AvatarSpec(species: 'dog', fur: '#3B2A22', pattern: 'none', mood: 'happy', acc: 'bow', accColor: '#E26D9A'), ['Vaccinated', 'Health checked', 'Pedigree papers']),
+      b('br_max', 'Max', 'dog', 'Labrador Retriever', 'm', 3.2, 'Oak Park', 1.13, 'Ali', 'Friendly and gentle. Loves water and other dogs. Hips scored and clear.', const AvatarSpec(species: 'dog', fur: '#E8C27A', pattern: 'none', mood: 'happy', acc: 'collar', accColor: '#2F7A4F'), ['Vaccinated', 'Health checked', 'Calm']),
+      b('br_bella', 'Bella', 'dog', 'Labrador mix', 'f', 3.1, 'Riverside', 2.9, 'Sana', 'Sweet and playful. First litter.', const AvatarSpec(species: 'dog', fur: '#3B2A22', pattern: 'none', mood: 'happy', acc: 'bow', accColor: '#E26D9A'), ['Vaccinated', 'Health checked', 'Pedigree papers']),
       b('br_rocky', 'Rocky', 'dog', 'German Shepherd', 'm', 4.0, 'Hill Road', 3.1, 'Usman', 'Calm, well trained and great with kids.', const AvatarSpec(species: 'dog', fur: '#8A5A2B', ears: 'pointy', pattern: 'patch', mood: 'calm', acc: 'none'), ['Vaccinated', 'Health checked', 'Pedigree papers']),
       b('br_luna', 'Luna', 'dog', 'German Shepherd', 'f', 2.9, 'Maple Street', 1.8, 'Ayesha', 'Smart and loyal. Lives with a cat.', const AvatarSpec(species: 'dog', fur: '#6B4430', ears: 'pointy', pattern: 'patch', mood: 'happy', acc: 'collar', accColor: '#FF8A3D'), ['Vaccinated', 'Good with other pets']),
       b('br_charlie', 'Charlie', 'dog', 'Golden Retriever', 'm', 3.5, 'Westside', 2.0, 'Bilal', 'Big soft boy. Very relaxed.', const AvatarSpec(species: 'dog', fur: '#D9A066', pattern: 'none', mood: 'happy', acc: 'bandana', accColor: '#2C6FBF'), ['Vaccinated', 'Calm', 'Good with other pets']),
-      b('br_daisy', 'Daisy', 'dog', 'Golden Retriever', 'f', 2.3, 'Lake View', 4.2, 'Hira', 'Happy and healthy. Meet at the park first.', const AvatarSpec(species: 'dog', fur: '#E8C27A', pattern: 'blaze', mood: 'happy', acc: 'bow', accColor: '#F5C04A'), ['Vaccinated', 'Health checked']),
       b('br_milo', 'Coco', 'dog', 'Beagle', 'f', 2.1, 'Oak Park', 0.9, 'Tom', 'Loves sniffing walks. Very social.', const AvatarSpec(species: 'dog', fur: '#A0612F', pattern: 'patch', mood: 'happy', acc: 'collar', accColor: '#2F7A4F'), ['Vaccinated', 'Good with other pets']),
       b('br_buddy', 'Buddy', 'dog', 'Beagle', 'm', 3.0, 'Riverside', 2.7, 'Zara', 'Classic beagle nose. Healthy and active.', const AvatarSpec(species: 'dog', fur: '#A0612F', pattern: 'blaze', mood: 'happy', acc: 'none'), ['Vaccinated', 'Health checked']),
       b('br_simba', 'Simba', 'cat', 'Persian', 'm', 2.8, 'Maple Street', 1.5, 'Fatima', 'Long white coat, very calm.', const AvatarSpec(species: 'cat', fur: '#F4F1EC', pattern: 'none', mood: 'calm', acc: 'collar', accColor: '#2C6FBF'), ['Vaccinated', 'Pedigree papers']),
@@ -573,12 +676,13 @@ class CommunityStore extends Repo {
     DateTime h(num hours) => now.subtract(Duration(minutes: (hours * 60).round()));
 
     rooms.addAll([
-      Room(id: 'beagle', name: 'Beagle owners', desc: 'Noses, walks and snack thieves', members: 2400, style: 0),
-      Room(id: 'puppy', name: 'First-year puppies', desc: 'Training, sleep and chewing', members: 8100, style: 1),
-      Room(id: 'senior', name: 'Senior pets', desc: 'Comfort, joints and slower days', members: 3600, style: 2),
-      Room(id: 'cats', name: 'New cat parents', desc: 'Litter, scratching, play and purrs', members: 3874, style: 3),
-      Room(id: 'itchy', name: 'Itchy pets & allergies', desc: 'Skin, food allergies and what helped', members: 1660, style: 1),
-      Room(id: 'small', name: 'Rabbits & small pets', desc: 'Rabbits, guinea pigs and hamsters', members: 1190, style: 2),
+      Room(id: 'beagle', name: 'Beagle owners', desc: 'Noses, walks and snack thieves.', members: 2400, style: 0, pet: 'Biscuit', fresh: 12),
+      Room(id: 'cats', name: 'Indoor cats', desc: 'Litter, scratching, play and purrs.', members: 5100, style: 1, pet: 'Miso', fresh: 3),
+      Room(id: 'walkers', name: 'Oak Park walkers', desc: 'Morning walks and meet-ups in Oak Park.', members: 310, style: 2, pet: 'Bruno'),
+      Room(id: 'puppy', name: 'First-year puppies', desc: 'Training, sleep and chewing.', members: 8100, style: 3, pet: 'Coco'),
+      Room(id: 'senior', name: 'Senior pets', desc: 'Comfort, joints and slower days.', members: 3600, style: 1, pet: 'Bella'),
+      Room(id: 'itchy', name: 'Itchy pets & allergies', desc: 'Skin, food allergies and what helped.', members: 1660, style: 0, pet: 'Max'),
+      Room(id: 'small', name: 'Rabbits & small pets', desc: 'Rabbits, guinea pigs and hamsters.', members: 1190, style: 2, pet: 'Clover'),
     ]);
 
     const biscuit = AvatarSpec(species: 'dog', fur: '#A0612F', pattern: 'blaze', mood: 'happy', acc: 'collar', accColor: '#2F7A4F');
@@ -587,6 +691,7 @@ class CommunityStore extends Repo {
     const nala = AvatarSpec(species: 'dog', fur: '#EFD9B4', pattern: 'none', mood: 'sleepy', acc: 'none');
     const tofu = AvatarSpec(species: 'cat', fur: '#F4F1EC', pattern: 'spots', mood: 'happy', acc: 'collar', accColor: '#F5C04A');
     const pip = AvatarSpec(species: 'rabbit', fur: '#A0612F', ears: 'tall', pattern: 'blaze', mood: 'calm', acc: 'none');
+    const bella = AvatarSpec(species: 'dog', fur: '#2A2522', pattern: 'none', mood: 'happy', acc: 'collar', accColor: '#FF8A3D');
     const ziggy = AvatarSpec(species: 'dog', fur: '#F4F1EC', ears: 'pointy', pattern: 'spots', mood: 'happy', acc: 'glasses', accColor: '#2C6FBF');
 
     Post p(String id, String room, String by, String pet, AvatarSpec av, String text, num hoursAgo, int likes, List<Reply> replies) =>
@@ -598,7 +703,16 @@ class CommunityStore extends Repo {
         r('Tom', 'This gives me hope! Which treats did you use?', .8),
         r('Hira', 'Tiny bits of cheese. High value for squirrel moments only.', .6),
       ]),
-      p('po2', 'cats', 'Omar', 'Pixel', pixel, 'Which scratching post actually survived your cat? Pixel has destroyed two in a month.', 3, 21, [
+      p('po_bella', 'beagle', 'Tom', 'Bella', bella, 'Anyone tried a lick mat for bath time? Bella hates the hose.', 3, 21, [
+        r('Hira', 'Yes! Peanut butter on a lick mat stuck to the tiles works for Biscuit.', 2.8),
+        r('Leah', 'Lukewarm water and a cup instead of the hose helped us.', 2.6),
+        r('Omar', 'Freeze the lick mat first so it lasts the whole bath.', 2.4),
+        r('Nina', 'We do baths outside on warm days. Less echo, less stress.', 2.2),
+        r('Maya', 'Lots of treats and very short baths at first.', 2),
+        r('Tom', 'Thanks all, trying the frozen mat tonight.', 1.8),
+        r('Leo', 'Let us know how it goes!', 1.5),
+      ]),
+      p('po2', 'cats', 'Omar', 'Pixel', pixel, 'Which scratching post actually survived your cat? Pixel has destroyed two in a month.', 4, 21, [
         r('Leah', 'Get a tall, heavy one that doesn\'t wobble. Put it near where she sleeps.', 2.5),
         r('Nina', 'Sisal rope, not carpet. Ours has lasted two years.', 2),
       ]),
@@ -615,59 +729,59 @@ class CommunityStore extends Repo {
       p('po7', 'cats', 'Maria', 'Tofu', tofu, 'Tofu learned to high-five in two days. Cats can be trained, who knew!', 20, 41, [
         r('Omar', 'Okay now I need the method.', 19),
       ]),
-      p('po8', 'beagle', 'Tom', 'Rolo', rolo, 'Our beagle ate a whole sandwich off the counter while I turned around. Any tips for counter surfing?', 30, 15, [
+      p('po8', 'beagle', 'Tom', 'Bella', bella, 'Our beagle ate a whole sandwich off the counter while I turned around. Any tips for counter surfing?', 30, 15, [
         r('Hira', 'Keep the counters empty for a few weeks and reward four paws on the floor.', 28),
       ]),
     ]);
 
     lost.addAll([
       LostPet(
-        id: 'l_luna', kind: 'lost', name: 'Luna', species: 'cat', area: 'Oak Street', when: h(2), distKm: 0.8, by: 'Ayesha R.', phone: '(555) 014-2290',
+        id: 'l_luna', kind: 'lost', name: 'Luna', looks: 'ginger cat', species: 'cat', area: 'Oak Street', when: h(2), distKm: 0.8, by: 'Ayesha R.', since: 2025, phone: '(555) 014-2290',
         desc: 'Ginger tabby, very shy. Blue collar with a bell. Indoor cat, so she may hide under cars or in gardens. Please don\'t chase her.',
         avatar: const AvatarSpec(species: 'cat', fur: '#E08A3C', pattern: 'spots', mood: 'calm', acc: 'collar', accColor: '#2C6FBF'),
-        sightings: [Reply(by: 'Sam T.', text: 'I think I saw a ginger cat under a car near the bakery about an hour ago.', t: h(1))],
+        sightings: [
+          Reply(by: 'Anonymous', text: 'Garden on Birch Lane', t: h(1 + 40 / 60)),
+          Reply(by: 'Tom', text: 'Under a car near the bakery', t: h(1), km: 0.32),
+        ],
       ),
       LostPet(
-        id: 'l_coco', kind: 'lost', name: 'Coco', species: 'dog', area: 'Elm Road park', when: h(5), distKm: 1.1, by: 'Jenna M.', phone: '(555) 013-4471',
-        desc: 'Small brown Cavapoo with a red harness. Very friendly and microchipped. Comes to the sound of a squeaky toy.',
-        avatar: const AvatarSpec(species: 'dog', fur: '#A0612F', ears: 'floppy', pattern: 'none', mood: 'happy', acc: 'bandana', accColor: '#B42318'),
+        id: 'l_coco', kind: 'lost', name: 'Coco', looks: 'brown dog', species: 'dog', area: 'Elm Road park', when: h(5), distKm: 1.1, by: 'Jenna M.', since: 2024, phone: '(555) 013-4471',
+        desc: 'Small brown and white beagle with a red collar. Very friendly and microchipped. Comes to the sound of a squeaky toy.',
+        avatar: const AvatarSpec(species: 'dog', fur: '#A0612F', ears: 'floppy', pattern: 'blaze', mood: 'happy', acc: 'collar', accColor: '#B42318'),
       ),
       LostPet(
-        id: 'l_lab', kind: 'found', name: 'Black lab mix, no tag', species: 'dog', area: 'Riverside Park', when: h(5), distKm: 1.4, by: 'Daniel K.', phone: '(555) 019-3302',
-        desc: 'Found near the river path. Friendly, a bit thin, no collar. Safe with me for now and I\'ll take him to an animal shelter to scan for a microchip.',
-        avatar: const AvatarSpec(species: 'dog', fur: '#4A4A4F', pattern: 'blaze', mood: 'calm', acc: 'none'),
+        id: 'l_smokey', kind: 'found', name: 'Black cat, no collar', species: 'cat', area: 'Pine Avenue', when: h(8), distKm: 1.77, by: 'Daniel K.', since: 2025, phone: '(555) 019-3302',
+        desc: 'Found by the bus stop on Pine Avenue. Friendly, no collar or tag. Safe indoors with me for now, and I\'ll ask an animal shelter to scan for a microchip.',
+        avatar: const AvatarSpec(species: 'cat', fur: '#2A2522', pattern: 'none', mood: 'calm', acc: 'none'),
       ),
       LostPet(
-        id: 'l_grey', kind: 'found', name: 'Grey cat, blue collar', species: 'cat', area: 'Elm Road', when: h(9), distKm: 0.9, by: 'Maria G.', phone: '(555) 011-8820',
-        desc: 'Grey cat with a blue collar, no tag. Safe indoors with me.',
-        avatar: const AvatarSpec(species: 'cat', fur: '#A9AFB5', ears: 'pointy', pattern: 'none', mood: 'sleepy', acc: 'collar', accColor: '#2C6FBF'),
-      ),
-      LostPet(
-        id: 'l_thumper', kind: 'lost', name: 'Thumper', species: 'rabbit', area: 'Birch Lane', when: h(26), distKm: 1.6, by: 'Leo W.', phone: '(555) 016-5512',
-        desc: 'White rabbit with brown ears. Escaped from a garden hutch. Loves dandelions.',
+        id: 'l_thumper', kind: 'lost', name: 'Thumper', looks: 'rabbit', species: 'rabbit', area: 'Riverside', when: h(26), distKm: 2.25, by: 'Leo W.', since: 2023, phone: '(555) 016-5512',
+        desc: 'White rabbit with grey ears. Escaped from a garden hutch. Loves dandelions.',
         avatar: const AvatarSpec(species: 'rabbit', fur: '#F4F1EC', ears: 'tall', pattern: 'patch', mood: 'calm', acc: 'none'),
       ),
     ]);
 
     adopt.addAll([
       AdoptListing(id: 'ad_pumpkin', name: 'Pumpkin', species: 'dog', breed: 'Terrier mix', age: '1 yr', area: 'Oak Park', by: 'Shelter Home', traits: ['Good with kids', 'Vaccinated', 'Neutered'],
+          size: 'Medium', sex: 'm', distKm: 0.97, replies: 'about a day',
           desc: 'Playful and loves people. Knows sit and paw. Would love a home with a garden and someone around most of the day.',
-          avatar: const AvatarSpec(species: 'dog', fur: '#E08A3C', pattern: 'none', mood: 'happy', acc: 'bandana', accColor: '#2C6FBF')),
+          avatar: const AvatarSpec(species: 'dog', fur: '#E08A3C', pattern: 'none', mood: 'happy', acc: 'collar', accColor: '#2C6FBF')),
       AdoptListing(id: 'ad_smokey', name: 'Smokey', species: 'cat', breed: 'Domestic shorthair', age: '4 yrs', area: 'Westside', by: 'Paws Rescue', traits: ['Calm', 'Indoor', 'Vaccinated'],
+          size: 'Medium', sex: 'm', distKm: 2.4, replies: 'a few hours',
           desc: 'A gentle lap cat who likes quiet evenings. Best as the only pet. Litter trained.',
-          avatar: const AvatarSpec(species: 'cat', fur: '#4A4A4F', pattern: 'blaze', mood: 'happy', acc: 'none')),
-      AdoptListing(id: 'ad_clover', name: 'Clover', species: 'rabbit', breed: 'Netherland Dwarf', age: '8 mo', area: 'Birch Lane', by: 'Bunny Haven', traits: ['Litter trained', 'Curious'],
+          avatar: const AvatarSpec(species: 'cat', fur: '#2A2522', pattern: 'none', mood: 'happy', acc: 'none')),
+      AdoptListing(id: 'ad_clover', name: 'Clover', species: 'rabbit', breed: 'Mini lop', age: '8 mo', area: 'Birch Lane', by: 'Bunny Haven', traits: ['Litter trained', 'Curious'],
+          size: 'Small', sex: 'f', distKm: 1.8, replies: 'about a day',
           desc: 'Curious and litter trained. Needs a home with lots of floor time and a friend to binky with.',
-          avatar: const AvatarSpec(species: 'rabbit', fur: '#F4F1EC', pattern: 'spots', mood: 'happy', acc: 'bow', accColor: '#2F7A4F')),
-      AdoptListing(id: 'ad_bruno', name: 'Bruno', species: 'dog', breed: 'Boxer mix', age: '6 yrs', area: 'City centre', by: 'City Shelter', traits: ['Loves walks', 'Only dog'],
+          avatar: const AvatarSpec(species: 'rabbit', fur: '#A0612F', ears: 'tall', pattern: 'none', mood: 'happy', acc: 'none')),
+      AdoptListing(id: 'ad_bruno', name: 'Bruno', species: 'dog', breed: 'Labrador mix', age: '6 yrs', area: 'City centre', by: 'City Shelter', traits: ['Loves walks', 'Only dog'],
+          size: 'Large', sex: 'm', distKm: 3.5, replies: 'two days',
           desc: 'A gentle giant who loves long walks and naps. House trained and calm indoors.',
-          avatar: const AvatarSpec(species: 'dog', fur: '#6B4430', pattern: 'patch', mood: 'happy', acc: 'collar', accColor: '#FF8A3D')),
-      AdoptListing(id: 'ad_hazel', name: 'Hazel and Nutmeg', species: 'guinea', breed: 'Bonded pair', age: '2 yrs', area: 'Oak Park', by: 'Nina S.', traits: ['Bonded pair', 'Cage included'],
-          desc: 'A sweet pair moving abroad with their family. They must stay together. Cage and supplies included.',
-          avatar: const AvatarSpec(species: 'rabbit', fur: '#A0612F', ears: 'round', pattern: 'blaze', mood: 'calm', acc: 'none')),
-      AdoptListing(id: 'ad_mochi', name: 'Mochi', species: 'cat', breed: 'Ragdoll mix', age: '2 yrs', area: 'Lake Ave', by: 'Happy Tails Rescue', traits: ['Friendly', 'Good with cats'],
-          desc: 'Fluffy, chatty and follows you around. Gets on with other cats.',
-          avatar: const AvatarSpec(species: 'cat', fur: '#EFD9B4', pattern: 'patch', mood: 'calm', acc: 'bow', accColor: '#E26D9A')),
+          avatar: const AvatarSpec(species: 'dog', fur: '#4A2E22', pattern: 'none', mood: 'happy', acc: 'collar', accColor: '#F5C04A')),
+      AdoptListing(id: 'ad_peanut', name: 'Peanut', species: 'hamster', breed: 'Syrian hamster', age: '5 mo', area: 'Westside', by: 'Small Paws', traits: ['Tame', 'Cage included'],
+          size: 'Small', sex: 'm', distKm: 2.6, replies: 'about a day',
+          desc: 'Tame and curious, happy to be held. Comes with his cage, wheel and hideout.',
+          avatar: const AvatarSpec(species: 'rabbit', fur: '#E8A15C', ears: 'round', pattern: 'blaze', mood: 'calm', acc: 'none')),
     ]);
 
   }
@@ -684,25 +798,42 @@ class CommunityStore extends Repo {
     final me = s.account.firstName;
 
     if (dog != null) {
-      posts.add(Post(id: 'po_me', roomId: 'beagle', by: me, petName: dog.name, avatar: dog.avatar, text: '${dog.name} has a chicken allergy. What treats do your beagles love that are chicken-free?', t: h(28), likes: 12, mine: true, replies: [
-        Reply(by: 'Hira', text: 'Dried sweet potato chews! Biscuit goes wild for them.', t: h(27)),
-        Reply(by: 'Tom', text: 'Salmon training treats work well for us.', t: h(25)),
+      posts.add(Post(id: 'po_me', roomId: 'beagle', by: me, petName: dog.name, avatar: dog.avatar, text: '${dog.name} has a chicken allergy. What treats do your beagles love that are chicken-free?', t: h(28), likes: 19, mine: true, replies: [
+        Reply(by: 'Hira', text: 'Dried sweet potato chews! Biscuit goes wild for them.', t: h(27.5)),
+        Reply(by: 'Tom', text: 'Salmon training treats work well for us.', t: h(27)),
+        Reply(by: 'Leah', text: 'Freeze-dried fish skins. Smelly but loved.', t: h(26.5)),
+        Reply(by: 'Omar', text: 'Small cubes of apple, no seeds.', t: h(26)),
+        Reply(by: 'Nina', text: 'Check the label for chicken fat too, it hides in a lot of treats.', t: h(25.5)),
+        Reply(by: 'Maya', text: 'Lamb lung bites are single-ingredient.', t: h(25)),
+        Reply(by: 'Leo', text: 'Carrot sticks. Cheap and crunchy.', t: h(24.5)),
+        Reply(by: 'Priya', text: 'Our vet suggested a hypoallergenic kibble as training treats.', t: h(24)),
+        Reply(by: 'Aisha', text: 'Beef liver, baked thin.', t: h(23)),
+        Reply(by: 'Jenna', text: 'Plain cooked salmon pieces!', t: h(22)),
+        Reply(by: 'Hira', text: 'Let me know what works, happy to swap ideas on a walk.', t: h(21)),
       ]));
       room('beagle')!.joined = true;
       tagFor(dog.id).scans.add(Reply(by: 'Near Maple Street park', text: 'Test scan', t: now.subtract(const Duration(days: 12))));
     }
-    room('senior')!.joined = true;
+    room('walkers')!.joined = true;
     room('cats')!.joined = true;
     posts.firstWhere((p) => p.id == 'po2').liked = true;
 
+    final pet = dog?.name ?? 'we';
+    var sat = DateTime(now.year, now.month, now.day, 10);
+    sat = sat.add(Duration(days: (DateTime.saturday - sat.weekday + 7) % 7 == 0 ? 7 : (DateTime.saturday - sat.weekday + 7) % 7));
     threads.addAll([
-      MsgThread(id: 'th_shelter', peerType: 'adopt', peerId: 'ad_pumpkin', peerName: 'Shelter Home', about: 'Pumpkin', replies: 1, msgs: [
+      MsgThread(id: 'th_shelter', peerType: 'adopt', peerId: 'ad_pumpkin', peerName: 'Shelter Home', about: 'Pumpkin', replies: 1, unread: 1, msgs: [
         Msg(from: 'me', text: 'Hi, is Pumpkin still looking for a home?', t: h(26)),
         Msg(from: 'peer', text: 'Yes! Would you like to visit this weekend?', t: h(25)),
       ]),
-      MsgThread(id: 'th_hira', peerType: 'neighbour', peerId: 'hira', peerName: 'Hira (Biscuit)', about: dog?.name ?? '', replies: 1, msgs: [
-        Msg(from: 'peer', text: 'Hi! Saw your post. Want to meet at the park for a beagle walk on Saturday?', t: h(20)),
-        Msg(from: 'me', text: 'Yes please, ${dog?.name ?? 'we'}\'d love that!', t: h(19)),
+      MsgThread(id: 'th_hira', peerType: 'neighbour', peerId: 'hira', peerName: 'Hira', peerPet: 'Biscuit', about: dog?.name ?? '', replies: 2, meet: MeetUp(t: sat, place: 'Oak Park, north gate'), msgs: [
+        Msg(from: 'peer', text: 'Hi! Saw your post about chicken-free treats. Want to meet at Oak Park for a beagle walk on Saturday?', t: h(19.2)),
+        Msg(from: 'me', text: 'Yes please, $pet\'d love that!', t: h(19)),
+        Msg(from: 'peer', text: 'Great. 10 AM by the north gate? I\'ll bring the cheese bits.', t: h(18.9)),
+      ]),
+      MsgThread(id: 'th_ayesha', peerType: 'lost', peerId: 'l_luna', peerName: 'Ayesha R.', about: 'Luna', replies: 1, msgs: [
+        Msg(from: 'me', text: 'I\'ll keep an eye out for Luna on our walks.', t: h(49)),
+        Msg(from: 'peer', text: 'Thank you so much for looking out.', t: h(48)),
       ]),
     ]);
 

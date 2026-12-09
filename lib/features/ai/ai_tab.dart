@@ -1,14 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/format.dart';
 import '../../core/avatar/pet_avatar.dart';
+import '../../core/avatar/sample_photos.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
 import 'ai_store.dart';
 import 'widgets/ai_widgets.dart';
 
-/// Petlee AI tab: tools grid, "try asking", recent checks and a composer dock. All offline.
+/// Petlee AI tab (design 45): symptom check, body map, food check, first aid, emergency,
+/// recent checks and an "ask anything" bar above the tab bar. Everything runs on the phone.
 class AiTab extends StatelessWidget {
   const AiTab({super.key});
 
@@ -19,113 +20,138 @@ class AiTab extends StatelessWidget {
     final pet = app.pets.active;
     final name = pet?.name ?? 'your pet';
     final checks = pet == null ? <AiCheck>[] : app.ai.history(pet.id);
-
-    final tools = [
-      ('Symptom check', 'Type what you see', PPIcons.pulse, c.redSoft, c.redText, Routes.symptomCheck),
-      ('Body map', 'Tap where it hurts', PPIcons.paw, c.tanSoft, c.tanText, Routes.bodyMap),
-      ('First aid', 'Step-by-step guides', PPIcons.aid, c.redSoft, c.redText, Routes.firstAid),
-      ('Food check', 'Can $name eat this?', PPIcons.food, c.tanSoft, c.tanText, Routes.food),
-    ];
+    void go(String r) => Navigator.pushNamed(context, r);
 
     return PPTabPage(
       title: 'Petlee AI',
-      actions: [PPIconButton(PPIcons.history, label: 'Check history', onTap: () => Navigator.pushNamed(context, Routes.aiHistory))],
-      bottom: _Dock(name: name),
+      gap: 0,
+      titleWidget: Row(children: [
+        const PetleeMark(size: 30),
+        const SizedBox(width: 8),
+        Flexible(child: Text('Petlee AI', style: PPText.h3.copyWith(fontSize: 21, color: c.ink), maxLines: 1)),
+      ]),
+      actions: [PPIconButton(PPIcons.history, label: 'Past checks', onTap: () => go(Routes.aiHistory))],
+      bottom: _AskBar(name: name),
       children: [
-        PPEnter(index: 1, child: _Heading(name: name, canSwitch: app.pets.pets.length > 1)),
-        PPEnter(
-          index: 2,
-          child: LayoutBuilder(builder: (context, box) {
-            final w = (box.maxWidth - 10) / 2;
-            return Wrap(spacing: 10, runSpacing: 10, children: [
-              for (final (t, s, icon, bg, fg, route) in tools)
-                SizedBox(
-                  width: w,
-                  child: PPCard(
-                    onTap: () => Navigator.pushNamed(context, route),
-                    semanticLabel: t,
-                    padding: const EdgeInsets.all(14),
-                    child: SizedBox(
-                      height: 84,
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                        PPIconBox(icon, background: bg, color: fg, size: 42, radius: 14, iconSize: 22),
-                        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(t, style: PPText.text(16, weight: 800, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          Text(s, style: PPText.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ]),
+        const SizedBox(height: 8),
+        _Heading(name: name, canSwitch: app.pets.pets.length > 1),
+        const SizedBox(height: 20),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              flex: 115,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 220),
+                child: PPCard(
+                  color: PPColors.yolk,
+                  radius: 26,
+                  padding: const EdgeInsets.all(18),
+                  onTap: () => go(Routes.symptomCheck),
+                  semanticLabel: 'Symptom check. Describe what you see. Get how urgent it is.',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    const PPIcon(PPIcons.pulse, size: 24, color: PPColors.onYolk),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Symptom check', style: PPText.h3.copyWith(color: PPColors.onYolk)),
+                      const SizedBox(height: 4),
+                      Text('Describe what you see. Get how urgent it is.', style: PPText.sm.copyWith(color: const Color(0xFF4A4036))),
+                      const SizedBox(height: 12),
+                      Row(children: [
+                        Text('Start', style: PPText.text(14, weight: 700, color: PPColors.onYolk)),
+                        const SizedBox(width: 6),
+                        const PPIcon(PPIcons.arrow, size: 16, color: PPColors.onYolk),
                       ]),
-                    ),
-                  ),
+                    ]),
+                  ]),
                 ),
-            ]);
-          }),
-        ),
-        PPEnter(
-          index: 2,
-          child: PPCard(
-            color: c.redSoft,
-            onTap: () => Navigator.pushNamed(context, Routes.sos),
-            semanticLabel: 'SOS emergency help',
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(children: [
-              PPIconBox(PPIcons.alarm, background: c.red, color: Colors.white, size: 42, radius: 14, iconSize: 22),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('SOS', style: PPText.text(16, weight: 800, color: c.redText)),
-                  Text('Helplines and first aid', style: PPText.caption.copyWith(color: c.redText)),
-                ]),
               ),
-              PPIcon(PPIcons.chev, size: 18, color: c.redText),
-            ]),
-          ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 100,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _Tool(icon: PPIcons.target, color: c.clay, title: 'Body map', sub: 'Tap where it hurts', onTap: () => go(Routes.bodyMap)),
+                const SizedBox(height: 10),
+                _Tool(icon: PPIcons.bowl, color: c.sage, title: 'Food check', sub: 'Can $name eat this?', onTap: () => go(Routes.food)),
+              ]),
+            ),
+          ]),
         ),
-        if (checks.isNotEmpty)
-          PPEnter(
-            index: 3,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              PPSectionHeader('Recent checks', action: 'See all', onAction: () => Navigator.pushNamed(context, Routes.aiHistory)),
-              const SizedBox(height: 10),
-              PPCard(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Column(children: [
-                  for (var i = 0; i < checks.length && i < 3; i++)
-                    PPListRow(
-                      divider: i > 0,
-                      leading: UrgencyDot(checks[i].urgency),
-                      title: checks[i].title,
-                      subtitle: '${checks[i].kindLabel} · ${checks[i].kind == 'symptom' ? urgencyLabel(checks[i].urgency) : checks[i].summary} · ${Fmt.dayLabel(checks[i].date)}',
-                      chevron: true,
-                      onTap: () => _openCheck(context, checks[i]),
-                    ),
-                ]),
-              ),
-            ]),
-          ),
+        const SizedBox(height: 10),
+        _RowCard(icon: PPIcons.aid, iconColor: c.sky, title: 'First aid', sub: 'Step-by-step guides · offline', onTap: () => go(Routes.firstAid)),
+        const SizedBox(height: 10),
+        _RowCard(icon: PPIcons.siren, iconColor: c.sos, titleColor: c.sos, color: c.sosT, title: 'Emergency', sub: 'Helplines and first aid, right now', onTap: () => go(Routes.sos)),
+        if (checks.isNotEmpty) ...[
+          AiSect('Recent checks', action: 'See all', onAction: () => go(Routes.aiHistory)),
+          PPGroup(inset: 14, children: [
+            for (final x in checks.take(3)) checkRow(context, x, onTap: () => openCheck(context, x, foodRoute: Routes.food, triageRoute: Routes.triage)),
+          ]),
+        ],
       ],
     );
   }
+}
 
-  static void _openCheck(BuildContext context, AiCheck c) {
-    if (c.kind == 'food') {
-      Navigator.pushNamed(context, Routes.food);
-    } else if (context.appRead.ai.savedResult(c.id) != null) {
-      Navigator.pushNamed(context, Routes.triage, arguments: c.id);
-    } else {
-      Navigator.pushNamed(context, Routes.aiHistory);
-    }
+class _Tool extends StatelessWidget {
+  const _Tool({required this.icon, required this.color, required this.title, required this.sub, required this.onTap});
+  final String icon, title, sub;
+  final Color color;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    return PPCard(
+      onTap: onTap,
+      semanticLabel: '$title. $sub',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        PPIcon(icon, size: 24, color: color),
+        const SizedBox(height: 12),
+        Text(title, style: PPText.h4.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 4),
+        Text(sub, style: PPText.xs.copyWith(color: c.ink3), maxLines: 2, overflow: TextOverflow.ellipsis),
+      ]),
+    );
   }
 }
 
-/// Composer dock above the floating tab bar: typing here opens the chat.
-class _Dock extends StatefulWidget {
-  const _Dock({required this.name});
-  final String name;
+class _RowCard extends StatelessWidget {
+  const _RowCard({required this.icon, required this.iconColor, required this.title, required this.sub, required this.onTap, this.color, this.titleColor});
+  final String icon, title, sub;
+  final Color iconColor;
+  final Color? color, titleColor;
+  final VoidCallback onTap;
   @override
-  State<_Dock> createState() => _DockState();
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    return PPCard(
+      color: color,
+      onTap: onTap,
+      semanticLabel: '$title. $sub',
+      child: Row(children: [
+        SizedBox(width: 30, child: Align(alignment: Alignment.centerLeft, child: PPIcon(icon, size: 24, color: iconColor))),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: PPText.h4.copyWith(color: titleColor ?? c.ink)),
+            const SizedBox(height: 4),
+            Text(sub, style: PPText.xs.copyWith(color: color == null ? c.ink3 : c.ink2)),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        PPIcon(PPIcons.chev, size: 18, color: c.ink),
+      ]),
+    );
+  }
 }
 
-class _DockState extends State<_Dock> {
+/// "Ask anything about Milo" bar above the floating tab bar: typing here opens the chat.
+class _AskBar extends StatefulWidget {
+  const _AskBar({required this.name});
+  final String name;
+  @override
+  State<_AskBar> createState() => _AskBarState();
+}
+
+class _AskBarState extends State<_AskBar> {
   final _ctl = TextEditingController();
 
   @override
@@ -144,46 +170,40 @@ class _DockState extends State<_Dock> {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final bottom = 14 + 66 + 12 + MediaQuery.paddingOf(context).bottom * .6;
+    // sits 92 pt above the bottom, like the design (tab bar 66 + margins)
+    final bottom = 92 + MediaQuery.paddingOf(context).bottom * .6;
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 18, 16, bottom),
-      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.ground.withValues(alpha: 0), c.ground], stops: const [0, .25])),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: c.isDark ? c.skySoft : const Color(0xFFCFE0F3), width: 1.5),
-            boxShadow: const [BoxShadow(color: Color(0x141F3A2E), blurRadius: 14, offset: Offset(0, 4))],
-          ),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _ctl,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                style: PPText.text(16, color: c.ink),
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  border: InputBorder.none,
-                  hintText: 'Ask anything about ${widget.name}',
-                  hintStyle: PPText.text(16, color: c.muted),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                ),
+      padding: EdgeInsets.fromLTRB(16, 28, 16, bottom),
+      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.ground.withValues(alpha: 0), c.ground], stops: const [0, .45])),
+      child: Container(
+        height: 54,
+        padding: const EdgeInsets.fromLTRB(16, 0, 6, 0),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: c.line), boxShadow: c.shadow),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _ctl,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _send(),
+              cursorColor: c.ink,
+              style: PPText.text(15.5, color: c.ink),
+              decoration: InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+                hintText: 'Ask anything about ${widget.name}',
+                hintStyle: PPText.text(15.5, color: c.ink3),
               ),
             ),
-            PPIconButton(PPIcons.send, label: 'Send', background: c.sky, color: Colors.white, onTap: _send),
-          ]),
-        ),
-        const SizedBox(height: 6),
-        Text('General guidance, not a diagnosis. Works offline.', style: PPText.text(12, color: c.ink2)),
-      ]),
+          ),
+          PPIconButton(PPIcons.up, label: 'Ask', background: c.btn, color: c.btnFg, border: false, onTap: _send),
+        ]),
+      ),
     );
   }
 }
 
-/// "What's going on with Kongo?". With more than one pet, tap the name to choose which pet you mean.
+/// "What's going on with Milo?" with the name underlined in yolk. With more than one pet,
+/// tap the name to choose which pet you mean.
 class _Heading extends StatelessWidget {
   const _Heading({required this.name, required this.canSwitch});
   final String name;
@@ -193,14 +213,13 @@ class _Heading extends StatelessWidget {
     final app = context.appRead;
     showPPSheet(context, title: 'Which pet?', builder: (ctx) {
       final c = ctx.pp;
-      return Column(children: [
-        for (final (i, p) in app.pets.pets.indexed)
+      return PPGroup(children: [
+        for (final p in app.pets.pets)
           PPListRow(
-            divider: i > 0,
-            leading: PetAvatar(spec: p.avatar, photo: p.photoPath, size: 44, background: '#FFE6D3', animate: false, label: p.name),
+            leading: PetAvatar(spec: p.avatar, photo: p.photoPath, size: 40, background: petTint(p.species, name: p.name, chosen: p.photoBg), animate: false, label: p.name),
             title: p.name,
             subtitle: '${p.breed.isEmpty ? p.speciesLabel : p.breed} · ${p.ageLabel}',
-            trailing: p.id == app.pets.active?.id ? PPIcon(PPIcons.check, color: c.leaf) : null,
+            trailing: p.id == app.pets.active?.id ? PPIcon(PPIcons.check, color: c.moss) : null,
             onTap: () {
               app.pets.select(p.id);
               Navigator.pop(ctx);
@@ -213,19 +232,20 @@ class _Heading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final style = PPText.display(30, height: 34, spacing: -.8, color: c.ink);
-    if (!canSwitch) return Text("What's going on\nwith $name?", style: style);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text("What's going on with", style: style),
-      PPTap(
-        onTap: () => _pick(context),
-        semanticLabel: 'Choose pet, now $name',
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Flexible(child: Text('$name?', style: style.copyWith(decoration: TextDecoration.underline, decorationColor: c.line, decorationThickness: 2), maxLines: 1, overflow: TextOverflow.ellipsis)),
-          const SizedBox(width: 6),
-          PPIcon(PPIcons.down, size: 24, color: c.ink),
-        ]),
-      ),
+    final style = PPText.d2.copyWith(color: c.ink);
+    final nameW = Stack(clipBehavior: Clip.none, children: [
+      Text(name, style: style),
+      Positioned(left: 0, right: 0, bottom: -3, child: Container(height: 3, color: PPColors.yolk)),
     ]);
+    final text = Text.rich(
+      TextSpan(style: style, children: [
+        const TextSpan(text: "What's going on\nwith "),
+        WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: nameW),
+        const TextSpan(text: '?'),
+        if (canSwitch) WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: const EdgeInsets.only(left: 6), child: PPIcon(PPIcons.down, size: 22, color: c.ink3))),
+      ]),
+    );
+    if (!canSwitch) return Semantics(header: true, child: text);
+    return PPTap(onTap: () => _pick(context), semanticLabel: "What's going on with $name? Choose pet", haptic: true, child: Align(alignment: Alignment.centerLeft, child: text));
   }
 }

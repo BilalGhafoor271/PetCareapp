@@ -48,6 +48,8 @@ dependencies:
   flutter_timezone: ^5.1.1
   file_picker: ^13.4.1
   archive: ^4.7.1
+  web: ^1.1.2
+  cross_file: any
 
 dev_dependencies:
   flutter_test:
@@ -70,6 +72,8 @@ flutter:
   assets:
     - assets/data/
     - assets/brand/
+    - assets/pets/
+    - assets/people/
 
   fonts:
     - family: Bricolage

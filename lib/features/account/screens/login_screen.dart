@@ -1,4 +1,4 @@
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/avatar/avatar_spec.dart';
@@ -8,8 +8,9 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../widgets/account_widgets.dart';
 
-/// 01 · Log in: the first screen when signed out. Email + password, checked on this phone.
-/// Links to Create account and the demo. Works as the app's root (AppGate) and as a pushed route.
+/// 01 · Log in: the first screen when signed out. Yolk hero with the logo and three pets, then
+/// email + password (checked on this phone), Create account, Face ID and the demo link.
+/// Works as the app's root (AppGate) and as a pushed route.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
   @override
@@ -51,9 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
       });
       return;
     }
-    nav.popUntil(
-      (r) => r.isFirst,
-    ); // the gate now shows the app (or "add your pet")
+    nav.popUntil((r) => r.isFirst); // the gate now shows the app (or "add a pet")
   }
 
   Future<void> _demo() async {
@@ -65,253 +64,140 @@ class _LoginScreenState extends State<LoginScreen> {
     nav.popUntil((r) => r.isFirst);
   }
 
+  // There is no biometric package in the app yet, so Face ID can't unlock anything.
+  void _faceId() => toastPP(context, "Face ID isn't set up yet. Log in with your password.");
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Scaffold(
-      backgroundColor: c.ground,
-      body: AutofillGroup(
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(24, top + 18, 24, bottom + 20),
-          children: [
-            PPEnter(child: const BrandRow()),
-            const SizedBox(height: 8),
-            const SizedBox(height: 210, child: PetTrio()),
-            const SizedBox(height: 8),
-            PPEnter(
-              index: 1,
-              child: Text(
-                'Welcome back',
-                style: PPText.display(
-                  34,
-                  height: 38,
-                  spacing: -1,
-                  color: c.ink,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark, // dark status bar icons on the yolk hero, in both modes
+      child: Scaffold(
+        backgroundColor: c.ground,
+        body: AutofillGroup(
+          child: ListView(
+            padding: EdgeInsets.only(bottom: bottom + 40),
+            children: [
+              const LoginHero(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 24),
+                    PPEnter(child: Text('Welcome back.', style: PPText.d1.copyWith(color: c.ink))),
+                    const SizedBox(height: 6),
+                    PPEnter(child: Text('Log in to see Milo, Miso and the rest of the family.', style: PPText.p.copyWith(color: c.ink2))),
+                    const SizedBox(height: 18),
+                    PPEnter(
+                      index: 1,
+                      child: PPField(
+                        label: 'Email',
+                        icon: PPIcons.mail,
+                        controller: _email,
+                        hint: 'you@example.com',
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email, AutofillHints.username],
+                        error: _error != null && _error!.contains('email'),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    PPEnter(
+                      index: 1,
+                      child: PPField(
+                        label: 'Password',
+                        icon: PPIcons.lock,
+                        controller: _password,
+                        hint: 'Your password',
+                        obscure: !_show,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _logIn(),
+                        autofillHints: const [AutofillHints.password],
+                        trailing: ShowPasswordButton(shown: _show, onTap: () => setState(() => _show = !_show)),
+                        helper: _error,
+                        error: _error != null,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: UnderlineLink(
+                        'Forgot password?',
+                        size: 13,
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        onTap: _busy ? null : () => Navigator.pushNamed(context, Routes.forgotPassword, arguments: _email.text.trim()),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    PPEnter(index: 2, child: PPGoButton(_busy ? 'One moment…' : 'Log in', onTap: _busy ? null : _logIn)),
+                    const SizedBox(height: 12),
+                    PPEnter(
+                      index: 2,
+                      child: Row(children: [
+                        Expanded(
+                          child: PPButton('Create account', kind: PPButtonKind.outline, onTap: _busy ? null : () => Navigator.pushNamed(context, Routes.signUp)),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: PPButton('Face ID', kind: PPButtonKind.outline, icon: PPIcons.face, onTap: _faceId)),
+                      ]),
+                    ),
+                    const SizedBox(height: 20),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      children: [
+                        PPIcon(PPIcons.lock, size: 14, color: c.muted),
+                        Text('Your account is saved only on this phone.', style: PPText.xs.copyWith(color: c.muted)),
+                        UnderlineLink('Try the demo', size: 12, semanticLabel: 'Try the demo account', onTap: _busy ? null : _demo),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            PPEnter(
-              index: 1,
-              child: Text(
-                'Log in to see your pets.',
-                style: PPText.body.copyWith(color: c.ink2),
-              ),
-            ),
-            const SizedBox(height: 20),
-            PPEnter(
-              index: 2,
-              child: PPField(
-                label: 'Email',
-                controller: _email,
-                hint: 'you@example.com',
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [
-                  AutofillHints.email,
-                  AutofillHints.username,
-                ],
-                error: _error != null && _error!.contains('email'),
-              ),
-            ),
-            const SizedBox(height: 14),
-            PPEnter(
-              index: 2,
-              child: PPField(
-                label: 'Password',
-                controller: _password,
-                hint: 'Your password',
-                obscure: !_show,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _logIn(),
-                autofillHints: const [AutofillHints.password],
-                trailing: ShowPasswordButton(
-                  shown: _show,
-                  onTap: () => setState(() => _show = !_show),
-                ),
-                helper: _error,
-                error: _error != null,
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: PPTap(
-                onTap: _busy ? null : () => Navigator.pushNamed(context, Routes.forgotPassword, arguments: _email.text.trim()),
-                semanticLabel: 'Forgot password?',
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text('Forgot password?', style: PPText.label.copyWith(color: c.ink, decoration: TextDecoration.underline, decorationColor: c.line)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            PPEnter(
-              index: 3,
-              child: PPButton(
-                _busy ? 'One moment…' : 'Log in',
-                trailingIcon: PPIcons.arrow,
-                onTap: _busy ? null : _logIn,
-              ),
-            ),
-            const SizedBox(height: 12),
-            PPEnter(
-              index: 3,
-              child: PPButton(
-                'Create an account',
-                kind: PPButtonKind.secondary,
-                onTap: _busy
-                    ? null
-                    : () => Navigator.pushNamed(context, Routes.signUp),
-              ),
-            ),
-            const SizedBox(height: 4),
-            PPTap(
-              onTap: _busy ? null : _demo,
-              semanticLabel: 'Try the demo account',
-              child: SizedBox(
-                height: 48,
-                child: Center(
-                  child: Text(
-                    'Try the demo account',
-                    style: PPText.text(16, weight: 700, color: c.ink),
-                  ),
-                ),
-              ),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                PPIcon(PPIcons.lock, size: 14, color: c.muted),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Your account is saved only on this phone.',
-                    style: PPText.caption.copyWith(color: c.muted),
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Logo mark + "Petlee".
-class BrandRow extends StatelessWidget {
-  const BrandRow({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    return Row(
-      children: [
-        SvgPicture.asset('assets/brand/petlee_logo.svg', width: 40, height: 40, semanticsLabel: 'Petlee logo'),
-        const SizedBox(width: 10),
-        Text('Petlee', style: PPText.display(24, spacing: -.4, color: c.ink)),
-      ],
-    );
-  }
-}
+/// The yolk hero (design 01): logo + wordmark, Milo large bottom-right, Miso bottom-left, Thumper floating.
+/// Yolk in light and dark mode.
+class LoginHero extends StatelessWidget {
+  const LoginHero({super.key});
 
-/// Three floating pets (dog, cat, rabbit) on soft hills, from the design's welcome screen.
-class PetTrio extends StatelessWidget {
-  const PetTrio({super.key});
+  static Widget _pet(String key, String species, double size, String bg) =>
+      PetAvatar(spec: AvatarSpec.forSpecies(species), photo: 'asset:assets/pets/$key.webp', size: size, background: bg, animate: false, label: '');
+
   @override
   Widget build(BuildContext context) {
-    final c = context.pp;
-    final hill1 = c.isDark ? colorHex(c.soft) : '#DDE7CF';
-    final hill2 = c.isDark ? colorHex(c.surface) : '#CBDAB9';
-    final ground = colorHex(c.ground);
-    final sun = colorHex(c.tanSoft);
-    final hills =
-        '<svg viewBox="0 0 390 300" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">'
-        '<defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="$hill2"/><stop offset="1" stop-color="$ground"/></linearGradient>'
-        '<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="$hill1"/><stop offset="1" stop-color="$ground"/></linearGradient></defs>'
-        '<path d="M0 150 C80 110 170 125 240 145 C300 160 350 145 390 130 L390 300 L0 300Z" fill="url(#b)"/>'
-        '<path d="M0 200 C90 175 160 190 230 208 C300 225 350 210 390 196 L390 300 L0 300Z" fill="url(#a)"/></svg>';
-    return LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth, h = box.maxHeight, k = (h / 210).clamp(.6, 1.2);
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned(
-              left: -24,
-              right: -24,
-              top: 0,
-              bottom: 0,
-              child: SvgPicture.string(hills, fit: BoxFit.fill),
-            ),
-            Positioned(
-              right: 4,
-              top: 4,
-              child: Container(width: 56, height: 56, decoration: BoxDecoration(color: hexColor(sun), shape: BoxShape.circle)),
-            ),
-            Positioned(
-              left: 0,
-              top: h * .36,
-              child: Bob(
-                delay: .5,
-                child: PetAvatar(
-                  spec: const AvatarSpec(
-                    species: 'cat',
-                    fur: '#4A4A4F',
-                    pattern: 'blaze',
-                    mood: 'calm',
-                    acc: 'collar',
-                    accColor: '#2C6FBF',
-                  ),
-                  size: 96 * k,
-                  background: '#FFFFFF',
-                  label: 'Cat avatar',
-                ),
-              ),
-            ),
-            Positioned(
-              right: 0,
-              top: h * .40,
-              child: Bob(
-                delay: 1,
-                child: PetAvatar(
-                  spec: const AvatarSpec(
-                    species: 'rabbit',
-                    fur: '#EFD9B4',
-                    pattern: 'none',
-                    mood: 'happy',
-                    acc: 'bow',
-                    accColor: '#E26D9A',
-                  ),
-                  size: 90 * k,
-                  background: '#FFFFFF',
-                  label: 'Rabbit avatar',
-                ),
-              ),
-            ),
-            Positioned(
-              left: (w - 150 * k) / 2,
-              top: h * .06,
-              child: Bob(
-                child: PetAvatar(
-                  spec: const AvatarSpec(
-                    species: 'dog',
-                    fur: '#D9A066',
-                    pattern: 'patch',
-                    mood: 'happy',
-                    acc: 'bandana',
-                    accColor: '#FF8A3D',
-                  ),
-                  size: 150 * k,
-                  background: '#FFF8EE',
-                  label: 'Dog avatar',
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    final top = MediaQuery.paddingOf(context).top;
+    // the design's phone has a 54 pt status bar inside a 356 pt hero
+    final h = 302 + top;
+    return ExcludeSemantics(
+      child: Container(
+        height: h,
+        clipBehavior: Clip.antiAlias,
+        decoration: const BoxDecoration(color: PPColors.yolk, borderRadius: BorderRadius.vertical(bottom: Radius.circular(40))),
+        child: Stack(clipBehavior: Clip.none, children: [
+          Positioned(right: -30, bottom: -34, child: _pet('milo', 'dog', 250, '#FBF3E6')),
+          Positioned(left: 22, bottom: 28, child: _pet('miso', 'cat', 108, '#DCE5EC')),
+          Positioned(left: 128, top: top + 64, child: _pet('thumper', 'rabbit', 72, '#FBF8F3')),
+          Positioned(
+            left: 24,
+            top: top + 16,
+            child: const Row(children: [
+              PetleeMark(size: 30, fill: PPColors.onYolk, ink: PPColors.yolk),
+              SizedBox(width: 8),
+              PetleeWordmark(size: 26, color: PPColors.onYolk),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }

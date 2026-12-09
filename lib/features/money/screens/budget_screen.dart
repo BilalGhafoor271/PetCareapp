@@ -5,7 +5,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../widgets/money_widgets.dart';
 
-/// Monthly budget: a total and optional amounts per category, with this month's spend.
+/// Budget (design 27): this month against the budget, the monthly total and optional limits per category.
 class BudgetScreen extends StatefulWidget {
   const BudgetScreen({super.key});
   @override
@@ -49,6 +49,9 @@ class _BudgetScreenState extends State<BudgetScreen> {
     Navigator.pop(context);
   }
 
+  /// Category order on this screen, as in the design: Food, Medication, Health care, Grooming, Insurance, then Other.
+  static const _order = ['food', 'meds', 'vet', 'grooming', 'insurance', 'other'];
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -57,73 +60,117 @@ class _BudgetScreenState extends State<BudgetScreen> {
     final cur = app.currency;
     final spent = m.spentThisMonth();
     final byCat = m.byCategoryThisMonth();
-    final budget = m.monthlyBudget;
-    final cats = expCats();
+    final typedTotal = parseAmount(_total.text);
+    final budget = (typedTotal != null && typedTotal > 0) ? typedTotal : null;
+    final keys = [..._order.where(_cats.containsKey), ..._cats.keys.where((k) => !_order.contains(k))];
 
     return PPSubPage(
       title: 'Budget',
-      subtitle: 'All pets, per month',
+      subtitle: 'All pets · per month',
+      gap: 0,
       bottom: PPButton('Save budget', onTap: _save),
       children: [
         PPCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('${Fmt.monthName(DateTime.now().month)} so far', style: PPText.caption.copyWith(color: c.muted)),
-            Text(budget == null ? Fmt.money(spent, cur) : '${Fmt.money(spent, cur)} of ${Fmt.money(budget, cur, whole: true)}', style: PPText.number(26, color: c.ink)),
-            if (budget != null) ...[
-              const SizedBox(height: 10),
-              PPProgressBar(value: budget <= 0 ? 0 : (spent / budget).clamp(0, 1).toDouble(), color: spent > budget ? c.amberText : c.ink),
-            ],
-            const SizedBox(height: 8),
-            Text('Average ${Fmt.money(m.averageMonthly(), cur, whole: true)} a month over the last 6 months.', style: PPText.caption.copyWith(color: c.muted)),
-          ]),
-        ),
-        PPField(label: 'Monthly budget', controller: _total, hint: 'For example 200', suffix: cur, keyboardType: const TextInputType.numberWithOptions(decimal: true)),
-        PPGroupLabel('By category (optional)'),
-        for (final k in cats.keys)
-          PPCard(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                CatBox(k, size: 36),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(cats[k]!, style: PPText.bodyStrong.copyWith(color: c.ink)),
-                    Text('${Fmt.money(byCat[k] ?? 0, cur)} this month', style: PPText.caption.copyWith(color: c.muted)),
-                  ]),
-                ),
-                SizedBox(
-                  width: 120,
-                  child: TextField(
-                    controller: _cats[k],
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    textAlign: TextAlign.right,
-                    style: PPText.text(16, weight: 700, color: c.ink),
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: 'No limit',
-                      hintStyle: PPText.text(15, color: c.muted),
-                      isDense: true,
-                      filled: true,
-                      fillColor: c.soft,
-                      prefixText: '${Fmt.currencySymbol(cur)} ',
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ),
-              ]),
-              if ((parseAmount(_cats[k]!.text) ?? 0) > 0) ...[
-                const SizedBox(height: 10),
-                PPProgressBar(
-                  value: ((byCat[k] ?? 0) / parseAmount(_cats[k]!.text)!).clamp(0, 1).toDouble(),
-                  color: (byCat[k] ?? 0) > parseAmount(_cats[k]!.text)! ? c.amberText : catColors(context, k).$1,
-                  height: 8,
-                ),
+            Text('${_fullMonth(DateTime.now().month)} so far', style: PPText.xs.copyWith(color: c.muted)),
+            const SizedBox(height: 4),
+            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              Flexible(child: Text(Fmt.money(spent, cur), style: PPText.number(38, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              if (budget != null) ...[
+                const SizedBox(width: 6),
+                Text('of ${Fmt.money(budget, cur, whole: true)}', style: PPText.sm.copyWith(color: c.ink2)),
               ],
             ]),
+            if (budget != null) ...[
+              const SizedBox(height: 12),
+              PPProgressBar(value: (spent / budget).clamp(0, 1).toDouble(), color: spent > budget ? c.sos : c.ink),
+            ],
+            const SizedBox(height: 8),
+            Text('You average ${Fmt.money(m.averageMonthly(), cur, whole: true)} a month over the last 6 months.', style: PPText.xs.copyWith(color: c.muted)),
+          ]),
+        ),
+        const SizedBox(height: 18),
+        PPField(label: 'Monthly budget', controller: _total, hint: 'For example 200', suffix: cur, onChanged: (_) => setState(() {}), keyboardType: const TextInputType.numberWithOptions(decimal: true)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 22, 2, 10),
+          child: Text('BY CATEGORY · OPTIONAL', style: PPText.eyebrow.copyWith(color: c.muted)),
+        ),
+        for (var n = 0; n < keys.length; n++) ...[
+          if (n > 0) const SizedBox(height: 10),
+          _CatLimit(
+            cat: keys[n],
+            spent: byCat[keys[n]] ?? 0,
+            controller: _cats[keys[n]]!,
+            currency: cur,
+            onChanged: () => setState(() {}),
           ),
+        ],
       ],
+    );
+  }
+}
+
+String _fullMonth(int m) => const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1];
+
+class _CatLimit extends StatelessWidget {
+  const _CatLimit({required this.cat, required this.spent, required this.controller, required this.currency, required this.onChanged});
+  final String cat;
+  final double spent;
+  final TextEditingController controller;
+  final String currency;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final limit = parseAmount(controller.text);
+    final hasLimit = limit != null && limit > 0;
+    final over = hasLimit && spent > limit;
+    return PPCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          CatIcon(cat),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(expCatLabel(cat), style: PPText.h4.copyWith(color: c.ink)),
+              const SizedBox(height: 4),
+              Text('${Fmt.money(spent, currency)} this month', style: PPText.xs.copyWith(color: c.muted)),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            width: 100,
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(color: c.soft, borderRadius: BorderRadius.circular(14)),
+            child: Row(children: [
+              if (controller.text.isNotEmpty) Text(Fmt.currencySymbol(currency).trim(), style: PPText.text(14, color: c.muted)),
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textAlign: controller.text.isEmpty ? TextAlign.left : TextAlign.right,
+                  style: PPText.number(16, color: c.ink),
+                  cursorColor: c.ink,
+                  onChanged: (_) => onChanged(),
+                  decoration: InputDecoration(
+                    hintText: 'No limit',
+                    hintStyle: PPText.text(14, color: c.muted),
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    filled: false,
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+        if (hasLimit) ...[
+          const SizedBox(height: 12),
+          PPProgressBar(value: (spent / limit).clamp(0, 1).toDouble(), color: over ? c.sos : (cat == 'food' ? c.clay : c.ink), height: 5),
+        ],
+      ]),
     );
   }
 }

@@ -75,11 +75,11 @@ void main() {
     for (var i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Log in'), findsOneWidget);
 
-    await t.tap(find.text('Create an account'));
+    await t.tap(find.text('Create account'));
     for (var i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }

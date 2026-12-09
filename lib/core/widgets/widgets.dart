@@ -6,6 +6,7 @@ export '../icons.dart';
 export '../theme/colors.dart';
 export '../theme/motion.dart';
 export '../theme/text.dart';
+export 'brand.dart';
 export 'buttons.dart';
 export 'cards.dart';
 export 'inputs.dart';

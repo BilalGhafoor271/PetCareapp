@@ -10,12 +10,76 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../account_local.dart';
 import '../cross.dart';
-import '../widgets/account_widgets.dart';
 import 'settings_screen.dart';
 
-// ---------------------------------------------------------------- notifications
-class NotificationsScreen extends StatelessWidget {
+// ---------------------------------------------------------------- shared bits
+
+/// Card row with a title, a small line and a control on the right (design `.card.row`).
+class _CardRow extends StatelessWidget {
+  const _CardRow({required this.title, required this.subtitle, required this.trailing, this.onTap});
+  final String title, subtitle;
+  final Widget trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    return PPCard(
+      onTap: onTap,
+      semanticLabel: title,
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: PPText.h4.copyWith(color: c.ink)),
+            const SizedBox(height: 4),
+            Text(subtitle, style: PPText.xs.copyWith(color: c.muted)),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        trailing,
+      ]),
+    );
+  }
+}
+
+/// Group row with a switch (design `li({t, s, end: tg()})`).
+PPListRow _switchRow(String title, String subtitle, bool value, ValueChanged<bool> onChanged) => PPListRow(
+      title: title,
+      subtitle: subtitle,
+      trailing: PPSwitch(value: value, onChanged: onChanged),
+      onTap: () => onChanged(!value),
+    );
+
+Widget _foot(BuildContext context, String text, {double top = 16}) =>
+    Padding(padding: EdgeInsets.only(top: top), child: Text(text, style: PPText.xs.copyWith(color: context.pp.muted), textAlign: TextAlign.center));
+
+// ---------------------------------------------------------------- notifications (design 58)
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  /// Preferences AccountStore has no fields for yet, kept on this phone per account.
+  String get _key => 'pp:${context.appRead.currentAccount.isEmpty ? 'guest' : context.appRead.currentAccount}:notifExtra';
+
+  Map<String, dynamic> _extra(AppServices app) {
+    final raw = app.prefs.getString(_key);
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  void _setExtra(String k, bool v) {
+    final app = context.appRead;
+    final m = _extra(app)..[k] = v;
+    app.prefs.setString(_key, jsonEncode(m));
+    setState(() {});
+  }
 
   Future<void> _pickTime(BuildContext context) async {
     final a = context.appRead.account;
@@ -31,46 +95,62 @@ class NotificationsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final a = context.app.account;
-    final p = a.checkInTime.split(':');
-    final time = Fmt.time(DateTime(2000, 1, 1, int.tryParse(p.first) ?? 19, p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0));
+    final app = context.app;
+    final a = app.account;
+    final extra = _extra(app);
+    bool x(String k, bool d) => extra[k] as bool? ?? d;
+    final miles = app.region.distanceUnit == 'mi';
     return PPSubPage(
       title: 'Reminders and notifications',
-      gap: 12,
+      gap: 0,
       children: [
+        Text('Choose what Petlee reminds you about.', style: PPText.p.copyWith(color: c.ink2)),
+        const SizedBox(height: 16),
         PPEnter(
-          child: Text('Choose what Petlee reminds you about.', style: PPText.body.copyWith(color: c.ink2)),
+          child: PPGroup(inset: 14, children: [
+            _switchRow('Medicines and vaccines', 'On the day they are due', a.notifyReminders, (v) => a.set((s) => s.notifyReminders = v)),
+            _switchRow('Daily check-in', 'A 30-second health check every day', a.notifyDailyCheckIn, (v) => a.set((s) => s.notifyDailyCheckIn = v)),
+            _switchRow('Care tasks', 'Walks, meals and water', x('care', false), (v) => _setExtra('care', v)),
+            _switchRow('Lost pets near you', 'Within ${miles ? '2 miles' : '3 km'}', a.notifyCommunity, (v) => a.set((s) => s.notifyCommunity = v)),
+            _switchRow('Messages', 'Replies and new messages', x('messages', true), (v) => _setExtra('messages', v)),
+          ]),
         ),
+        const SizedBox(height: 10),
         PPEnter(
           index: 1,
-          child: PPSwitchRow(label: 'Medicines and vaccines', subtitle: 'On the day they are due', value: a.notifyReminders, onChanged: (v) => a.set((x) => x.notifyReminders = v)),
-        ),
-        PPEnter(
-          index: 2,
-          child: PPSwitchRow(label: 'Daily check-in', subtitle: 'A 30-second health check every day', value: a.notifyDailyCheckIn, onChanged: (v) => a.set((x) => x.notifyDailyCheckIn = v)),
-        ),
-        if (a.notifyDailyCheckIn)
-          PPEnter(
-            index: 3,
-            child: RowsCard(
-              children: [
-                PPListRow(
-                  divider: false,
-                  title: 'Check-in time',
-                  subtitle: 'We nudge you at this time',
-                  trailing: PPPillButton(time, icon: PPIcons.clock, onTap: () => _pickTime(context)),
-                ),
-              ],
+          child: _CardRow(
+            title: 'Check-in time',
+            subtitle: 'We nudge you at this time',
+            onTap: () => _pickTime(context),
+            trailing: Container(
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: c.line)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                PPIcon(PPIcons.clock, size: 16, color: c.ink),
+                const SizedBox(width: 6),
+                Text(time12(a.checkInTime), style: PPText.text(13.5, weight: 600, color: c.ink)),
+              ]),
             ),
           ),
-        const SizedBox(height: 4),
-        const FootNote('Reminders pop up on this phone, even when Petlee is closed. Nothing is sent to a server.'),
+        ),
+        const SizedBox(height: 10),
+        PPEnter(
+          index: 2,
+          child: _CardRow(
+            title: 'Quiet hours',
+            subtitle: '10:00 PM – 7:00 AM · SOS still works',
+            onTap: () => _setExtra('quiet', !x('quiet', true)),
+            trailing: PPSwitch(value: x('quiet', true), onChanged: (v) => _setExtra('quiet', v)),
+          ),
+        ),
+        _foot(context, 'Reminders pop up on this phone, even when Petlee is closed. Nothing is sent to a server.'),
       ],
     );
   }
 }
 
-// ---------------------------------------------------------------- AI (on-device only)
+// ---------------------------------------------------------------- AI (on-device only, design 59)
 class AiSettingsScreen extends StatelessWidget {
   const AiSettingsScreen({super.key});
 
@@ -83,34 +163,71 @@ class AiSettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final a = context.app.account;
+    final c = context.pp;
+    final app = context.app;
+    final a = app.account;
+    final facts = [for (final p in app.pets.pets) for (final f in app.ai.memory(p.id)) (p.id, p.name, f)];
+    String title(String pet, String fact) => fact.toLowerCase().startsWith(pet.toLowerCase()) ? fact : '$pet: ${fact.isEmpty ? fact : fact[0].toLowerCase() + fact.substring(1)}';
     return PPSubPage(
       title: 'Petlee AI',
-      gap: 12,
+      gap: 0,
       children: [
         PPEnter(
-          child: PPAiNote(
-            title: 'RUNS ON YOUR PHONE',
-            child: const Text('Everything the AI does happens on this phone. Your questions and pet details are never sent anywhere. It even works offline.'),
+          child: PPCard(
+            color: c.skyT,
+            padding: const EdgeInsets.all(18),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                PPIcon(PPIcons.lock, size: 18, color: c.sky),
+                const SizedBox(width: 8),
+                Text('Runs on your phone', style: PPText.h4.copyWith(color: c.sky)),
+              ]),
+              const SizedBox(height: 8),
+              Text('Everything the AI does happens on this phone. Your questions and pet details are never sent anywhere. It even works offline.', style: PPText.sm.copyWith(color: c.ink)),
+            ]),
           ),
         ),
+        const SizedBox(height: 10),
         PPEnter(
           index: 1,
-          child: PPSwitchRow(label: 'AI memory', subtitle: 'Remember facts from chats, like allergies', value: a.aiMemory, onChanged: (v) => a.set((x) => x.aiMemory = v)),
+          child: _CardRow(
+            title: 'AI memory',
+            subtitle: 'Remember facts from chats, like allergies',
+            onTap: () => a.set((x) => x.aiMemory = !x.aiMemory),
+            trailing: PPSwitch(value: a.aiMemory, onChanged: (v) => a.set((x) => x.aiMemory = v)),
+          ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 26),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Expanded(child: Text('What it remembers', style: PPText.h3.copyWith(color: c.ink))),
+            Text('${facts.length} ${facts.length == 1 ? 'fact' : 'facts'}', style: PPText.xs.copyWith(color: c.muted)),
+          ]),
+        ),
+        const SizedBox(height: 12),
         PPEnter(
-          index: 3,
-          child: PPButton('Clear AI history', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 52, onTap: () => _clear(context)),
+          index: 2,
+          child: facts.isEmpty
+              ? PPCard(child: const PPEmpty('Nothing yet. Facts you mention in chats show up here.'))
+              : PPGroup(inset: 14, children: [
+                  for (final f in facts)
+                    PPListRow(
+                      title: title(f.$2, f.$3),
+                      subtitle: 'From a chat about ${f.$2}',
+                      trailing: PPIconButton(PPIcons.x, label: 'Forget "${f.$3}"', background: Colors.transparent, color: c.ink2, iconSize: 18, size: 36, onTap: () => app.ai.forget(f.$1, f.$3)),
+                    ),
+                ]),
         ),
-        const SizedBox(height: 4),
-        const FootNote('This is general guidance, not a diagnosis. If something looks serious, the app will tell you.'),
+        const SizedBox(height: 16),
+        PPButton('Clear AI history', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () => _clear(context)),
+        _foot(context, 'This is general guidance, not a diagnosis. If something looks serious, the app will tell you.'),
       ],
     );
   }
 }
 
-// ---------------------------------------------------------------- region and units
+// ---------------------------------------------------------------- region and units (design 60)
 class RegionScreen extends StatelessWidget {
   const RegionScreen({super.key});
 
@@ -122,45 +239,39 @@ class RegionScreen extends StatelessWidget {
     final regions = app.content.regions;
     return PPSubPage(
       title: 'Units and region',
+      gap: 0,
       children: [
+        Padding(padding: const EdgeInsets.fromLTRB(2, 0, 2, 8), child: Text('Weight unit', style: PPText.label.copyWith(color: c.ink2))),
+        PPSegmented<String>(options: const [('kg', 'Kilograms (kg)'), ('lb', 'Pounds (lb)')], value: a.weightUnit, onChanged: (v) => a.set((x) => x.weightUnit = v)),
+        const SizedBox(height: 16),
+        Text('Region sets your currency, prices and the poison helplines in SOS.', style: PPText.sm.copyWith(color: c.ink2)),
+        const SizedBox(height: 12),
         PPEnter(
-          child: PPCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Weight unit', style: PPText.label.copyWith(color: c.ink)),
-                const SizedBox(height: 8),
-                PPSegmented<String>(options: const [('kg', 'Kilograms (kg)'), ('lb', 'Pounds (lb)')], value: a.weightUnit, onChanged: (v) => a.set((x) => x.weightUnit = v)),
-              ],
-            ),
-          ),
-        ),
-        PPEnter(
-          index: 1,
-          child: Text('Region sets your currency, prices and poison helplines.', style: PPText.body.copyWith(color: c.ink2)),
-        ),
-        PPEnter(
-          index: 2,
-          child: RowsCard(
-            children: [
-              for (final (i, r) in regions.indexed)
-                PPListRow(
-                  divider: i > 0,
-                  leading: SizedBox(width: 32, child: Text(r.flag, style: const TextStyle(fontSize: 24))),
-                  title: r.name,
-                  subtitle: '${r.currency} · ${Fmt.currencySymbol(r.currency).trim()} · distances in ${r.distanceUnit}',
-                  trailing: a.region == r.code ? PPIconBox(PPIcons.check, background: c.leafSoft, color: c.leaf, size: 28, radius: 14, iconSize: 14) : null,
-                  onTap: () => a.set((x) => x.region = r.code),
+          child: PPGroup(children: [
+            for (final r in regions)
+              PPListRow(
+                leading: Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: c.soft, borderRadius: BorderRadius.circular(12)),
+                  child: Text(r.code == 'UK' ? 'GB' : r.code, style: PPText.text(12.5, weight: 800, color: c.ink).copyWith(letterSpacing: .25)),
                 ),
-            ],
-          ),
+                title: r.name,
+                subtitle: '${r.currency} · ${Fmt.currencySymbol(r.currency).trim()} · ${r.distanceUnit == 'mi' ? 'miles' : r.distanceUnit}',
+                trailing: a.region == r.code
+                    ? Container(width: 26, height: 26, decoration: BoxDecoration(color: c.btn, shape: BoxShape.circle), child: Center(child: PPIcon(PPIcons.check, size: 14, color: c.btnFg)))
+                    : Container(width: 26, height: 26, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.line2, width: 2))),
+                onTap: () => a.set((x) => x.region = r.code),
+              ),
+          ]),
         ),
       ],
     );
   }
 }
 
-// ---------------------------------------------------------------- privacy and data
+// ---------------------------------------------------------------- privacy and data (design 61)
 class PrivacyScreen extends StatefulWidget {
   const PrivacyScreen({super.key});
   @override
@@ -183,15 +294,9 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     final json = const JsonEncoder.withIndent('  ').convert(data);
     try {
       final dir = await getTemporaryDirectory();
-      final f = File('${dir.path}/pawpilot-data-${DateTime.now().millisecondsSinceEpoch}.json');
+      final f = File('${dir.path}/petlee-export.json');
       await f.writeAsString(json);
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(f.path, mimeType: 'application/json')],
-          subject: 'My Petlee data',
-          title: 'My Petlee data',
-        ),
-      );
+      await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/json')], subject: 'My Petlee data', title: 'My Petlee data'));
     } catch (_) {
       await SharePlus.instance.share(ShareParams(text: json, subject: 'My Petlee data'));
     } finally {
@@ -199,39 +304,83 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     }
   }
 
+  static String _plural(int n, String one, [String? many]) => '$n ${n == 1 ? one : (many ?? '${one}s')}';
+
+  /// Counts of what is stored on this phone, for the summary list.
+  List<(String, String)> _summary(AppServices app) {
+    final pets = app.pets.pets;
+    var logs = 0, files = 0, bytes = 0;
+    final now = DateTime.now();
+    void file(String? path) {
+      if (path == null || path.startsWith('asset:')) return;
+      final f = File(path);
+      if (!f.existsSync()) return;
+      files++;
+      bytes += f.lengthSync();
+    }
+
+    for (final p in pets) {
+      logs += app.health.logs(p.id).length + app.health.weights(p.id).length;
+      for (var d = 0; d < 90; d++) {
+        logs += app.health.eventsOn(p.id, now.subtract(Duration(days: d))).length;
+      }
+      file(p.photoPath);
+      for (final doc in app.health.documentsFor(p.id)) {
+        if (doc.path == null) {
+          files++;
+        } else {
+          file(doc.path);
+        }
+      }
+    }
+    final mb = bytes / (1024 * 1024);
+    return [
+      ('Pets and profiles', _plural(pets.length, 'pet')),
+      ('Health logs', _plural(logs, 'entry', 'entries')),
+      ('Money', _plural(app.money.expenses.length, 'expense')),
+      ('Photos and documents', '${_plural(files, 'file')}${bytes > 0 ? ' · ${mb < 1 ? '<1' : mb.round()} MB' : ''}'),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
+    final app = context.app;
     return PPSubPage(
       title: 'Privacy and data',
-      gap: 12,
+      gap: 0,
       children: [
         PPEnter(
           child: PPCard(
-            color: c.leafSoft,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PPIcon(PPIcons.lock, size: 20, color: c.leaf),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text('Your data lives on this phone. Petlee has no servers and never sells or shares it.', style: PPText.text(15, weight: 600, height: 21, color: c.ink)),
-                ),
-              ],
-            ),
+            color: c.mossT,
+            radius: 26,
+            padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              PPIconBox(PPIcons.lock, background: c.surface, color: c.moss),
+              const SizedBox(height: 12),
+              Text('Your data lives on this phone.', style: PPText.d3.copyWith(color: c.ink)),
+              const SizedBox(height: 8),
+              Text('Petlee has no servers and never sells or shares it.', style: PPText.sm.copyWith(color: c.ink2)),
+            ]),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
         PPEnter(
-          index: 4,
-          child: PPButton(_exporting ? 'Preparing…' : 'Export my data', kind: PPButtonKind.outline, icon: PPIcons.download, height: 52, onTap: _exporting ? null : _export),
+          index: 1,
+          child: PPGroup(inset: 14, children: [
+            for (final (t, s) in _summary(app)) PPListRow(title: t, titleStyle: PPText.text(15, weight: 500, color: c.ink), trailing: Text(s)),
+          ]),
         ),
-        const FootNote('A JSON file with your pets, logs, bills and settings.'),
-        const SizedBox(height: 6),
-        PPEnter(
-          index: 5,
-          child: PPButton('Delete account', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 52, onTap: () => deleteAccountFlow(context)),
+        const SizedBox(height: 12),
+        PPButton(
+          _exporting ? 'Preparing…' : 'Export my data',
+          kind: PPButtonKind.outline,
+          icon: PPIcons.download,
+          onTap: _exporting ? null : _export,
         ),
+        _foot(context, 'A JSON file with your pets, logs, bills and settings.', top: 8),
+        const SizedBox(height: 20),
+        PPButton('Delete account and all data', kind: PPButtonKind.danger, icon: PPIcons.trash, onTap: () => deleteAccountFlow(context)),
       ],
     );
   }

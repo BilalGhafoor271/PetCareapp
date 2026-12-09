@@ -53,7 +53,7 @@ class _PPTabPageState extends State<PPTabPage> {
     return Stack(children: [
       ListView(
         controller: _scroll,
-        padding: EdgeInsets.fromLTRB(20, top + 14, 20, kTabBarClearance + (widget.bottom != null ? 110 : 0)),
+        padding: EdgeInsets.fromLTRB(20, top + 10, 20, kTabBarClearance + (widget.bottom != null ? 110 : 0)),
         children: [
           widget.header ??
               AnimatedOpacity(
@@ -79,9 +79,9 @@ class _PPTabPageState extends State<PPTabPage> {
             opacity: _scrolled ? 1 : 0,
             child: Container(
               padding: EdgeInsets.only(top: top + 10, bottom: 12),
-              decoration: BoxDecoration(color: c.ground.withValues(alpha: .94), border: Border(bottom: BorderSide(color: c.line))),
+              decoration: BoxDecoration(color: c.ground.withValues(alpha: .96), border: Border(bottom: BorderSide(color: c.line))),
               alignment: Alignment.center,
-              child: Text(widget.title, style: PPText.headline.copyWith(color: c.ink)),
+              child: Text(widget.title, style: PPText.h4.copyWith(color: c.ink)),
             ),
           ),
         ),
@@ -94,7 +94,7 @@ class _PPTabPageState extends State<PPTabPage> {
 /// Pushed (non-tab) screen: back button, centred title + optional subtitle, scrolling body,
 /// optional sticky bottom area (e.g. a CTA). Use for detail screens, flows and forms.
 class PPSubPage extends StatelessWidget {
-  const PPSubPage({super.key, required this.title, this.subtitle, required this.children, this.bottom, this.trailing, this.gap = 16, this.padding = const EdgeInsets.fromLTRB(20, 16, 20, 40), this.largeTitle = false, this.onBack});
+  const PPSubPage({super.key, required this.title, this.subtitle, required this.children, this.bottom, this.trailing, this.gap = 16, this.padding = const EdgeInsets.fromLTRB(20, 2, 20, 40), this.largeTitle = false, this.onBack, this.bottomNote});
   final String title;
   final String? subtitle;
   final List<Widget> children;
@@ -104,6 +104,7 @@ class PPSubPage extends StatelessWidget {
   final EdgeInsets padding;
   final bool largeTitle; // big left-aligned title instead of centred bar title
   final VoidCallback? onBack;
+  final String? bottomNote; // small grey line under the bottom button
 
   @override
   Widget build(BuildContext context) {
@@ -113,21 +114,26 @@ class PPSubPage extends StatelessWidget {
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-            decoration: largeTitle ? null : BoxDecoration(border: Border(bottom: BorderSide(color: c.line))),
-            child: Row(children: [
-              PPIconButton(PPIcons.back, label: 'Back', square: true, background: largeTitle ? c.surface : Colors.transparent, onTap: onBack ?? () => Navigator.of(context).maybePop()),
-              Expanded(
-                child: largeTitle
-                    ? Padding(padding: const EdgeInsets.only(left: 10), child: Text(title, style: PPText.display(30, spacing: -.6, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis))
-                    : Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(title, style: PPText.headline.copyWith(color: c.ink, fontSize: 16), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        if (subtitle != null) Text(subtitle!, style: PPText.caption.copyWith(color: c.muted, fontSize: 12)),
-                      ]),
-              ),
-              trailing ?? const SizedBox(width: 44),
-            ]),
+          // nav bar (design v2 `.nb`): round back button, centred title with an optional small subtitle
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+            child: SizedBox(
+              height: 52,
+              child: Row(children: [
+                PPIconButton(PPIcons.back, label: 'Back', onTap: onBack ?? () => Navigator.of(context).maybePop()),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: largeTitle
+                      ? Text(title, style: PPText.d3.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis)
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(title, style: PPText.h4.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                          if (subtitle != null) Text(subtitle!, style: PPText.text(12, color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ]),
+                ),
+                const SizedBox(width: 10),
+                trailing ?? const SizedBox(width: 42),
+              ]),
+            ),
           ),
           Expanded(
             child: ListView(
@@ -137,22 +143,26 @@ class PPSubPage extends StatelessWidget {
           ),
         ]),
       ),
-      bottomNavigationBar: bottom == null ? null : PPBottomBar(child: bottom!),
+      bottomNavigationBar: bottom == null ? null : PPBottomBar(note: bottomNote, child: bottom!),
     );
   }
 }
 
-/// Sticky bottom area with a fade into the ground colour (for the main CTA of a flow).
+/// Sticky bottom area ("dock" in the design) with a fade into the page colour, for the main CTA of a flow.
 class PPBottomBar extends StatelessWidget {
-  const PPBottomBar({super.key, required this.child});
+  const PPBottomBar({super.key, required this.child, this.note});
   final Widget child;
+  final String? note;
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     return Container(
-      padding: EdgeInsets.fromLTRB(20, 14, 20, 14 + MediaQuery.paddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(20, 18, 20, 12 + MediaQuery.paddingOf(context).bottom),
       decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.ground.withValues(alpha: 0), c.ground], stops: const [0, .3])),
-      child: child,
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child,
+        if (note != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(note!, style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center)),
+      ]),
     );
   }
 }
@@ -206,7 +216,7 @@ Future<T?> showPPSheet<T>(BuildContext context, {required String title, required
       final body = Padding(
         padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: PPText.screenTitle.copyWith(color: c.ink)),
+          Text(title, style: PPText.d3.copyWith(color: c.ink)),
           const SizedBox(height: 16),
           builder(ctx),
         ]),

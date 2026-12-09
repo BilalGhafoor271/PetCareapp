@@ -20,7 +20,8 @@ const _kindLabels = {
   'other': 'Other',
 };
 
-/// Edit the daily care checklist and see the last 7 days.
+/// Daily care: the last 7 days as capsules (one segment per task) and the usual list, which can be
+/// dragged into order, edited, or reset to the species defaults.
 class CareTasksScreen extends StatelessWidget {
   const CareTasksScreen({super.key});
 
@@ -33,55 +34,101 @@ class CareTasksScreen extends StatelessWidget {
     h.syncPets(context.app.pets);
     final tasks = h.careTasks(pet.id);
     final streak = h.streak(pet.id);
-    final today = DateTime.now();
-    final days = [for (var i = 6; i >= 0; i--) DateTime(today.year, today.month, today.day).subtract(Duration(days: i))];
+    final now = DateTime.now();
+    final days = [for (var i = 6; i >= 0; i--) DateTime(now.year, now.month, now.day).subtract(Duration(days: i))];
+    final n = tasks.length;
+    final doneByDay = [for (final d in days) (h.careRatio(pet.id, d) * n).round()];
+    final total = doneByDay.fold<int>(0, (a, b) => a + b);
     return PPSubPage(
       title: 'Daily care',
       subtitle: 'For ${pet.name}',
+      gap: 0,
       bottom: PPButton('Add a task', icon: PPIcons.plus, onTap: () => _showTaskSheet(context, pet)),
       children: [
-        if (context.app.pets.pets.length > 1) const HealthPetSwitcher(),
+        if (context.app.pets.pets.length > 1) ...[const HealthPetSwitcher(), const Gap(6)],
+        const Gap(10),
         PPCard(
-          radius: 24,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Expanded(child: Text('Last 7 days', style: PPText.section.copyWith(color: c.ink))),
-              if (streak > 0) PPBadge.ok(context, '$streak-day streak'),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Last 7 days', style: PPText.h3.copyWith(color: c.ink)),
+                  const SizedBox(height: 4),
+                  Text('$total of ${n * 7} tasks done', style: PPText.xs.copyWith(color: c.muted)),
+                ]),
+              ),
+              if (streak > 0) PPBadge('$streak-day streak', icon: PPIcons.check, background: c.mossT, color: c.moss),
             ]),
-            const SizedBox(height: 12),
-            Row(children: [
-              for (final d in days)
-                Expanded(
+            const SizedBox(height: 16),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.end, children: [
+              for (var i = 0; i < 7; i++)
+                Semantics(
+                  label: '${Fmt.weekday(days[i])}: ${doneByDay[i]} of $n done',
                   child: Column(children: [
-                    _DayDot(ratio: h.careRatio(pet.id, d), today: Fmt.daysUntil(d) == 0),
-                    const SizedBox(height: 4),
-                    Text(Fmt.weekday(d).substring(0, 1), style: PPText.text(12, weight: 700, color: c.muted)),
+                    _Capsule(segments: n.clamp(1, 8), done: n == 0 ? 0 : (doneByDay[i] * n.clamp(1, 8) / n).round(), today: i == 6),
+                    const SizedBox(height: 7),
+                    Text(Fmt.weekday(days[i]).substring(0, 1), style: PPText.text(12, weight: 700, color: i == 6 ? c.ink : c.muted)),
+                    const SizedBox(height: 1),
+                    Text('${days[i].day}', style: PPText.number(11, color: c.muted)),
                   ]),
                 ),
             ]),
-            const SizedBox(height: 10),
-            Text('A full circle means every task was done that day.', style: PPText.caption.copyWith(color: c.muted)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 12, runSpacing: 6, children: [
+              LegendDot(color: c.moss, label: 'Done'),
+              LegendDot(color: PPColors.yolk, label: 'Done today'),
+              LegendDot(color: c.soft, label: 'Still to do'),
+            ]),
           ]),
         ),
-        PPCard(
-          padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
-          child: Column(children: [
-            if (tasks.isEmpty) const PPEmpty('No tasks yet.'),
-            for (var i = 0; i < tasks.length; i++)
-              PPListRow(
-                divider: i > 0,
-                chevron: true,
-                onTap: () => _showTaskSheet(context, pet, task: tasks[i]),
-                leading: PPIconBox(tasks[i].icon, background: c.leafSoft, color: c.leaf),
-                title: tasks[i].label,
-                subtitle: tasks[i].time == null ? 'Any time' : fmtHm(tasks[i].time),
-              ),
-          ]),
-        ),
-        Text('Everyone in the family sees this list, so nothing is done twice or missed.', style: PPText.caption.copyWith(color: c.muted)),
-        PPButton('Reset to the usual list', kind: PPButtonKind.outline, onTap: () async {
+        HealthSection('The usual list', note: tasks.length > 1 ? 'Drag to reorder' : null),
+        if (tasks.isEmpty)
+          const PPCard(child: PPEmpty('No tasks yet.'))
+        else
+          Container(
+            decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: c.line)),
+            clipBehavior: Clip.antiAlias,
+            child: ReorderableListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              itemCount: tasks.length,
+              proxyDecorator: (child, _, _) => Material(color: c.surface, elevation: 4, borderRadius: BorderRadius.circular(16), child: child),
+              onReorderItem: (from, to) => context.appRead.health.reorderCare(pet.id, from, to),
+              itemBuilder: (context, i) {
+                final t = tasks[i];
+                return Container(
+                  key: ValueKey(t.id),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Stack(children: [
+                    HealthRow(
+                      icon: t.icon,
+                      title: t.label,
+                      subtitle: t.time == null ? 'Any time' : fmtHm(t.time),
+                      onTap: () => _showTaskSheet(context, pet, task: t),
+                      trailing: ReorderableDragStartListener(
+                        index: i,
+                        child: Semantics(
+                          label: 'Drag to reorder ${t.label}',
+                          child: SizedBox(width: 36, height: 44, child: Center(child: CustomPaint(size: const Size(18, 18), painter: _GripPainter(c.muted)))),
+                        ),
+                      ),
+                    ),
+                    if (i > 0) Positioned(top: 0, left: 42, right: 0, child: Container(height: 1, color: c.line)),
+                  ]),
+                );
+              },
+            ),
+          ),
+        const Gap(12),
+        Text('Everyone in the family sees this list, so nothing is done twice or missed.', style: PPText.xs.copyWith(color: c.muted)),
+        const Gap(12),
+        PPButton('Reset to the usual list', kind: PPButtonKind.outline, height: 44, onTap: () async {
           final ok = await confirmPP(context, title: 'Reset the list?', message: 'This puts back the usual tasks for a ${pet.speciesLabel.toLowerCase()}.', confirm: 'Reset');
-          if (ok && context.mounted) context.appRead.health.resetCare(pet);
+          if (ok && context.mounted) {
+            context.appRead.health.resetCare(pet);
+            toastPP(context, 'List reset');
+          }
         }),
       ],
     );
@@ -91,26 +138,59 @@ class CareTasksScreen extends StatelessWidget {
       showPPSheet<void>(context, title: task == null ? 'New daily task' : 'Edit task', builder: (ctx) => _TaskForm(pet: pet, task: task));
 }
 
-class _DayDot extends StatelessWidget {
-  const _DayDot({required this.ratio, required this.today});
-  final double ratio;
+/// Weekly care capsule (design `.wk .cap`): segments fill from the bottom; today has an ink ring and yolk segments.
+class _Capsule extends StatelessWidget {
+  const _Capsule({required this.segments, required this.done, required this.today});
+  final int segments, done;
   final bool today;
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final full = ratio >= 1;
     return Container(
       width: 34,
-      height: 34,
+      height: 92,
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: full ? c.leaf : ratio > 0 ? c.leafSoft : c.ground,
+        color: today ? c.surface : c.soft,
+        borderRadius: BorderRadius.circular(17),
         border: today ? Border.all(color: c.ink, width: 2) : null,
       ),
-      alignment: Alignment.center,
-      child: full ? PPIcon(PPIcons.check, size: 14, color: Colors.white) : Text(ratio > 0 ? '${(ratio * 100).round()}' : '', style: PPText.text(10, weight: 800, color: c.leaf)),
+      child: Column(verticalDirection: VerticalDirection.up, children: [
+        for (var j = 0; j < segments; j++) ...[
+          if (j > 0) const SizedBox(height: 3),
+          Expanded(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              decoration: BoxDecoration(
+                color: j < done ? (today ? PPColors.yolk : c.moss) : (today ? c.soft : Colors.transparent),
+                borderRadius: BorderRadius.circular(10),
+                border: today && j < done ? Border.all(color: const Color(0x401F1B16), width: 1.5) : null,
+              ),
+            ),
+          ),
+        ],
+      ]),
     );
   }
+}
+
+/// Six-dot drag grip.
+class _GripPainter extends CustomPainter {
+  _GripPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = color;
+    final s = size.width / 24;
+    for (final x in [9.0, 15.0]) {
+      for (final y in [6.0, 12.0, 18.0]) {
+        canvas.drawCircle(Offset(x * s, y * s), 1.6 * s, p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GripPainter o) => o.color != color;
 }
 
 class _TaskForm extends StatefulWidget {

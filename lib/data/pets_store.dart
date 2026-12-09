@@ -20,6 +20,7 @@ class Pet {
     this.policy = '',
     this.gotchaDay,
     this.photoPath,
+    this.photoBg,
     AvatarSpec? avatar,
   }) : avatar = avatar ?? AvatarSpec.forSpecies(species);
 
@@ -38,8 +39,12 @@ class Pet {
   DateTime? gotchaDay; // adoption anniversary
   AvatarSpec avatar;
 
-  /// A real photo of the pet, saved in the app's own folder on this phone (null = use the cartoon [avatar]).
+  /// A real photo of the pet, saved in the app's own folder on this phone, or 'asset:…' for the demo pets
+  /// (null = use the cartoon [avatar]).
   String? photoPath;
+
+  /// Backdrop colour behind the pet's photo ('#RRGGBB', null = the species tint, see `petTint`).
+  String? photoBg;
 
   String get speciesLabel => kSpeciesLabels[species] ?? species;
 
@@ -71,6 +76,7 @@ class Pet {
         'gotchaDay': gotchaDay?.toIso8601String(),
         'avatar': avatar.toJson(),
         'photo': photoPath,
+        'photoBg': photoBg,
       };
 
   factory Pet.fromJson(Map<String, dynamic> j) => Pet(
@@ -88,6 +94,7 @@ class Pet {
         policy: j['policy'] ?? '',
         gotchaDay: j['gotchaDay'] == null ? null : DateTime.tryParse(j['gotchaDay']),
         photoPath: j['photo'] as String?,
+        photoBg: j['photoBg'] as String?,
         avatar: AvatarSpec.fromJson((j['avatar'] as Map?)?.cast<String, dynamic>()),
       );
 }
@@ -135,6 +142,10 @@ class PetsStore extends Repo {
   @override
   void fromJson(Map<String, dynamic> j) {
     pets.addAll(((j['pets'] as List?) ?? []).map((e) => Pet.fromJson((e as Map).cast<String, dynamic>())));
+    // demo pets saved before photos existed get their sample photos
+    for (final p in pets) {
+      if (p.photoPath == null && (p.id == 'p_milo' || p.id == 'p_miso')) p.photoPath = 'asset:assets/pets/${p.id.substring(2)}.webp';
+    }
     activeId = j['activeId'];
   }
 
@@ -153,6 +164,7 @@ class PetsStore extends Repo {
       allergies: 'Chicken',
       gotchaDay: DateTime(now.year - 3, now.month, now.day).add(const Duration(days: 18)),
       avatar: const AvatarSpec(species: 'dog', fur: '#D9A066', ears: 'auto', pattern: 'patch', mood: 'happy', acc: 'bandana', accColor: '#FF8A3D'),
+      photoPath: 'asset:assets/pets/milo.webp',
     ));
     add(Pet(
       id: 'p_miso',
@@ -164,6 +176,7 @@ class PetsStore extends Repo {
       sex: 'f',
       neutered: true,
       avatar: const AvatarSpec(species: 'cat', fur: '#A9AFB5', pattern: 'none', mood: 'calm', acc: 'bow', accColor: '#E26D9A'),
+      photoPath: 'asset:assets/pets/miso.webp',
     ), select: false);
     activeId = 'p_milo';
     save();

@@ -18,6 +18,7 @@ class _VaccineScreenState extends State<VaccineScreen> {
   Vaccine? _existing;
   bool _init = false;
   final _name = TextEditingController();
+  final _nameKey = GlobalKey();
   DateTime _given = DateTime.now();
   DateTime? _due;
   bool _remind = true;
@@ -33,7 +34,8 @@ class _VaccineScreenState extends State<VaccineScreen> {
       _name.text = v.name;
       _given = v.given;
       _due = v.due;
-      _remind = false;
+      final n = v.name.toLowerCase();
+      _remind = context.appRead.health.remindersFor(v.petId).any((r) => r.title.toLowerCase().startsWith(n));
     }
   }
 
@@ -70,72 +72,92 @@ class _VaccineScreenState extends State<VaccineScreen> {
     final pet = healthPet(context);
     final ex = _existing;
     final options = HealthContent.vaccinesFor(pet?.species ?? 'dog').map(plainVaccine).toList();
+    final dueIn = ex == null ? null : Fmt.daysUntil(ex.due);
     return PPSubPage(
       title: ex == null ? 'Add vaccine' : ex.name,
       subtitle: pet == null ? null : 'For ${pet.name}',
+      gap: 0,
+      trailing: ex == null ? null : PPIconButton(PPIcons.edit, label: 'Edit name', background: Colors.transparent, onTap: () => focusFieldIn(_nameKey)),
       bottom: PPButton(ex == null ? 'Add vaccine' : 'Save', onTap: _save),
       children: [
         if (ex != null)
           PPCard(
-            child: Row(children: [
-              PPIconBox(PPIcons.shot, background: c.leafSoft, color: c.leaf),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(dueLabel(ex.daysLeft), style: PPText.bodyStrong.copyWith(color: c.ink)),
-                  Text('Next due ${Fmt.date(ex.due, withYear: true)}', style: PPText.caption.copyWith(color: c.muted)),
-                ]),
-              ),
-              if (ex.status != 'ok')
-                PPPillButton('Given today', icon: PPIcons.check, background: c.leafSoft, color: c.leaf, onTap: () {
-                  context.appRead.health.markVaccineGiven(ex);
-                  setState(() {
-                    _given = ex.given;
-                    _due = ex.due;
-                  });
-                  toastPP(context, 'Marked as given today');
-                }),
+            color: c.skyT,
+            radius: 28,
+            padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                PPIconBox(PPIcons.syringe, background: Colors.transparent, color: c.sky),
+                const Spacer(),
+                PPBadge(intervalLabel(ex.due.difference(ex.given).inDays), background: c.surface, color: c.ink2),
+              ]),
+              const SizedBox(height: 16),
+              Text(dueIn! < 0 ? 'Overdue by' : 'Next dose due in', style: PPText.xs.copyWith(color: c.ink2)),
+              Text.rich(TextSpan(children: [
+                TextSpan(text: '${dueIn.abs()} ', style: PPText.number(64, color: dueIn < 0 ? c.sos : c.ink).copyWith(height: .95)),
+                TextSpan(text: dueIn.abs() == 1 ? 'day' : 'days', style: PPText.number(26, color: dueIn < 0 ? c.sos : c.ink)),
+              ])),
+              Text(longDate(ex.due), style: PPText.sm.copyWith(color: c.ink2)),
+              const SizedBox(height: 16),
+              PPButton('Mark as given today', icon: PPIcons.check, height: 44, onTap: () {
+                context.appRead.health.markVaccineGiven(ex);
+                setState(() {
+                  _given = ex.given;
+                  _due = ex.due;
+                });
+                toastPP(context, '${ex.name} marked as given');
+              }),
             ]),
           ),
-        if (ex == null)
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final o in options) PPChip(o, expand: false, height: 38, selected: _name.text == o, onTap: () => setState(() => _name.text = o)),
+        if (ex == null) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 6, 2, 10),
+            child: Text('COMMON FOR ${(pet?.speciesLabel ?? 'pet').toUpperCase()}S', style: PPText.eyebrow.copyWith(color: c.muted)),
+          ),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final o in options) PPChip(o, expand: false, selected: _name.text == o, onTap: () => setState(() => _name.text = _name.text == o ? '' : o)),
           ]),
-        PPField(label: 'Vaccine', controller: _name, hint: 'e.g. Rabies', onChanged: (_) => setState(() {})),
-        PPCard(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: Column(children: [
-            PPListRow(
-              divider: false,
-              chevron: true,
-              leading: PPIconBox(PPIcons.calendar, background: c.soft, color: c.ink),
-              title: 'Given',
-              subtitle: Fmt.date(_given, withYear: true),
-              onTap: () async {
-                final d = await pickDate(context, _given, last: DateTime.now());
-                if (d != null) setState(() => _given = d);
-              },
-            ),
-            PPListRow(
-              chevron: true,
-              leading: PPIconBox(PPIcons.calendar, background: c.soft, color: c.ink),
-              title: 'Next due',
-              subtitle: '${Fmt.date(_dueOrDefault, withYear: true)}${_due == null ? ' · in 1 year' : ''}',
-              onTap: () async {
-                final d = await pickDate(context, _dueOrDefault, first: _given);
-                if (d != null) setState(() => _due = d);
-              },
-            ),
-          ]),
-        ),
-        PPSwitchRow(label: 'Remind me when it\'s due', subtitle: 'Adds it to Coming up', value: _remind, onChanged: (v) => setState(() => _remind = v)),
-        if (ex != null)
-          PPButton('Delete vaccine', kind: PPButtonKind.danger, onTap: () async {
+        ],
+        const FieldLabel('Vaccine'),
+        KeyedSubtree(key: _nameKey, child: PPField(controller: _name, hint: 'e.g. Rabies', onChanged: (_) => setState(() {}))),
+        const Gap(10),
+        PPGroup(children: [
+          HealthRow(
+            icon: PPIcons.cal,
+            chevron: true,
+            title: 'Given',
+            subtitle: Fmt.date(_given, withYear: true),
+            onTap: () async {
+              final d = await pickDate(context, _given, last: DateTime.now());
+              if (d != null) setState(() => _given = d);
+            },
+          ),
+          HealthRow(
+            icon: PPIcons.cal,
+            chevron: true,
+            title: 'Next due',
+            subtitle: '${Fmt.date(_dueOrDefault, withYear: true)}${_due == null ? ' · in 1 year' : ''}',
+            onTap: () async {
+              final d = await pickDate(context, _dueOrDefault, first: _given);
+              if (d != null) setState(() => _due = d);
+            },
+          ),
+        ]),
+        const Gap(10),
+        ToggleCard(title: 'Remind me when it\'s due', subtitle: 'Adds it to Coming up on Home', value: _remind, onChanged: (v) => setState(() => _remind = v)),
+        if (ex == null) ...[
+          const Gap(12),
+          Text("Plain names in brackets are what the vaccine protects against, so you don't need to know the medical name.", style: PPText.xs.copyWith(color: c.muted)),
+        ],
+        if (ex != null) ...[
+          const Gap(16),
+          PPButton('Delete vaccine', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
             final ok = await confirmPP(context, title: 'Delete ${ex.name}?', confirm: 'Delete', danger: true);
             if (!ok || !context.mounted) return;
             context.appRead.health.deleteVaccine(ex.id);
             Navigator.pop(context);
           }),
+        ],
       ],
     );
   }

@@ -1,12 +1,11 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../core/avatar/pet_avatar.dart';
-import '../../../core/format.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/account_store.dart';
@@ -16,17 +15,20 @@ import '../community_store.dart';
 import '../widgets/common.dart';
 
 /// The QR payload: plain text any phone camera can read (no web link, there is no server).
+/// Only the lines switched on under "On the tag" are included.
 String tagPayload(Pet p, AccountStore a, PetTag tag) {
   final kind = [p.speciesLabel, if (p.breed.isNotEmpty) p.breed].join(', ');
+  final first = a.name.trim().isEmpty ? '' : a.name.trim().split(' ').first;
   return [
-    'PAWPILOT PET TAG',
+    'PETLEE PET TAG',
     if (tag.lost) 'I AM LOST. PLEASE HELP ME GET HOME!',
     'Pet: ${p.name} ($kind)',
-    'Owner: ${a.name.isEmpty ? 'My family' : a.name}',
-    'Allergies: ${p.allergies.trim().isEmpty ? 'None known' : p.allergies.trim()}',
-    if (p.conditions.trim().isNotEmpty) 'Health: ${p.conditions.trim()}',
+    if (tag.showName && first.isNotEmpty) 'Owner: $first',
+    if (tag.showAllergies) 'Allergies: ${p.allergies.trim().isEmpty ? 'None known' : p.allergies.trim()}',
+    if (tag.showAllergies && p.conditions.trim().isNotEmpty) 'Health: ${p.conditions.trim()}',
     if (tag.message.trim().isNotEmpty) 'Note: ${tag.message.trim()}',
-    'Please message my owner in the Petlee app. Thank you!',
+    if (tag.showPhone && a.phone.trim().isNotEmpty) 'Call: ${a.phone.trim()}',
+    if (tag.showMessage) 'Please message my owner in the Petlee app. Thank you!',
     'Tag ${tag.code}',
   ].join('\n');
 }
@@ -110,105 +112,108 @@ class _TagScreenState extends State<TagScreen> {
     toastPP(context, 'So happy ${p.name} is home!');
   }
 
+  Future<void> _editNote(Pet p) async {
+    final store = context.appRead.community;
+    final ctl = TextEditingController(text: store.tagFor(p.id).message);
+    final ok = await showPPSheet<bool>(
+      context,
+      title: 'Note for finders',
+      builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        PPField(controller: ctl, autofocus: true, maxLines: 2, hint: 'e.g. Friendly. Please help me get home.'),
+        const SizedBox(height: 16),
+        PPButton('Save', onTap: () => Navigator.pop(ctx, true)),
+      ]),
+    );
+    final v = ctl.text;
+    disposeAfterSheet([ctl]);
+    if (ok == true && mounted) {
+      store.setTagMessage(p.id, v);
+      _msg.text = v.trim();
+      toastPP(context, 'Saved');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     final app = context.app;
     final p = app.pets.byId(_petId);
     if (p == null) return const PPSubPage(title: 'Pet tag', children: [PPEmpty('Add a pet first.')]);
-    final tag = app.community.tagFor(p.id);
+    final store = app.community;
+    final tag = store.tagFor(p.id);
     final payload = tagPayload(p, app.account, tag);
     final pets = app.pets.pets;
+    final first = app.account.name.trim().isEmpty ? '' : app.account.firstName;
+    final phone = app.account.phone.trim();
+    PPListRow toggle(String title, String sub, bool v, String what) =>
+        PPListRow(title: title, subtitle: sub, trailing: PPSwitch(value: v, onChanged: (x) => store.setTagShows(p.id, what, x)));
     return PPSubPage(
       title: '${p.name}\'s tag',
-      trailing: PPIconButton(PPIcons.share, label: 'Share tag', background: Colors.transparent, onTap: () => _share(p, payload)),
+      gap: 0,
+      trailing: PPIconButton(PPIcons.upload, label: 'Share tag', background: Colors.transparent, onTap: () => _share(p, payload)),
       bottom: tag.lost
           ? PPButton('${p.name} is home safe', kind: PPButtonKind.done, icon: PPIcons.check, onTap: () => _home(p))
-          : PPButton('Share or print the tag', icon: kPrintIcon, onTap: () => _share(p, payload)),
+          : PPButton('Share or print the tag', icon: PPIcons.download, onTap: () => _share(p, payload)),
       children: [
-        if (pets.length > 1)
+        if (pets.length > 1) ...[
           PPSegmented<String>(
             options: [for (final x in pets) (x.id, x.name)],
             value: p.id,
             onChanged: (id) => setState(() {
               _petId = id;
-              _msg.text = app.community.tagFor(id).message;
+              _msg.text = store.tagFor(id).message;
             }),
           ),
-        Text('Put this QR code on ${p.name}\'s collar. Any phone camera can read it, no app needed, and it shows how to reach you.', style: PPText.body.copyWith(color: c.ink2)),
-        if (tag.lost)
-          PPCard(
-            color: c.redSoft,
-            child: Row(children: [
-              PPIcon(PPIcons.warn, color: c.redText),
-              const SizedBox(width: 10),
-              Expanded(child: Text('${p.name} is marked as lost. The tag says so too.', style: PPText.text(15, weight: 700, color: c.redText))),
-            ]),
-          ),
-        Center(
-          child: RepaintBoundary(
-            key: _tagKey,
-            child: _PrintableTag(pet: p, tag: tag, payload: payload),
-          ),
-        ),
-        Center(child: Text('Tag ${tag.code} · print about 3 cm wide', style: PPText.caption.copyWith(color: c.muted))),
-        Row(children: [
-          Expanded(child: PPButton('Finder view', kind: PPButtonKind.outline, icon: kEyeIcon, height: 50, onTap: () => Navigator.pushNamed(context, Routes.tagFinder, arguments: p.id))),
-          const SizedBox(width: 10),
-          Expanded(child: PPButton('QR text', kind: PPButtonKind.outline, icon: kQrIcon, height: 50, onTap: () => _showPayload(payload))),
-        ]),
-        const PPSectionHeader('On the tag'),
-        PPCard(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Column(children: [
-            PPListRow(divider: false, leading: PPIconBox(PPIcons.users, background: c.ground, color: c.ink2), title: 'Owner', subtitle: app.account.name.isEmpty ? 'Add your name in Settings' : app.account.name),
-            PPListRow(leading: PPIconBox(PPIcons.warn, background: c.amberSoft, color: c.amberText), title: 'Allergies', subtitle: p.allergies.isEmpty ? 'None known' : p.allergies),
-          ]),
-        ),
-        PPField(
-          label: 'Note for the finder',
-          controller: _msg,
-          maxLines: 2,
-          hint: 'e.g. Friendly. Please help me get home.',
-          onSubmitted: (v) => app.community.setTagMessage(p.id, v),
-          onChanged: (v) => app.community.tagFor(p.id).message = v,
-        ),
-        PPButton('Save note', kind: PPButtonKind.secondary, height: 46, onTap: () {
-          app.community.setTagMessage(p.id, _msg.text);
-          FocusScope.of(context).unfocus();
-          toastPP(context, 'Saved');
-        }),
-        if (tag.scans.isNotEmpty) ...[
-          const PPSectionHeader('Recent scans'),
-          PPCard(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Column(children: [
-              for (var i = 0; i < tag.scans.length && i < 5; i++)
-                PPListRow(divider: i > 0, leading: PPIconBox(PPIcons.pin, background: c.leafSoft, color: c.leaf, size: 36, iconSize: 18), title: tag.scans[i].by, subtitle: Fmt.ago(tag.scans[i].t)),
-            ]),
-          ),
+          const SizedBox(height: 12),
         ],
-        if (!tag.lost) PPButton('Mark ${p.name} as lost', kind: PPButtonKind.danger, icon: PPIcons.search, onTap: () => _markLost(p)),
+        Text('Put this on ${p.name}\'s collar. Any phone camera can read it, no app needed, and it shows how to reach you.', style: PPText.sm.copyWith(color: c.ink2)),
+        if (tag.lost) ...[
+          const SizedBox(height: 12),
+          PPNotice('${p.name} is marked as lost. The tag says so too.', kind: PPNoticeKind.sos, icon: PPIcons.alert),
+        ],
+        const SizedBox(height: 18),
+        Center(child: RepaintBoundary(key: _tagKey, child: _PrintableTag(pet: p, tag: tag, payload: payload))),
+        const SizedBox(height: 12),
+        Text('Tag ${tag.code} · print about 3 cm wide', textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: PPButton('Finder view', kind: PPButtonKind.outline, icon: PPIcons.eye, height: 44, onTap: () => Navigator.pushNamed(context, Routes.tagFinder, arguments: p.id))),
+          const SizedBox(width: 10),
+          Expanded(
+            child: PPButton('Copy link', kind: PPButtonKind.outline, icon: PPIcons.qr, height: 44, onTap: () async {
+              await Clipboard.setData(ClipboardData(text: payload));
+              if (context.mounted) toastPP(context, 'Tag text copied');
+            }),
+          ),
+        ]),
+        const Sect('On the tag'),
+        PPGroup(inset: 14, children: [
+          toggle('Your first name', first.isEmpty ? 'Add your name in Settings' : first, tag.showName, 'name'),
+          toggle('Message button', 'Finders message you in Petlee', tag.showMessage, 'message'),
+          toggle('Allergies', p.allergies.trim().isEmpty ? 'None known' : 'Allergic to ${p.allergies.trim().toLowerCase()}', tag.showAllergies, 'allergies'),
+          toggle('Phone number', !tag.showPhone ? 'Hidden. Safer for you.' : (phone.isEmpty ? 'Add your phone in Settings' : phone), tag.showPhone, 'phone'),
+        ]),
+        const SizedBox(height: 10),
+        PPGroup(inset: 14, children: [
+          PPListRow(title: 'Note for finders', subtitle: tag.message.trim().isEmpty ? 'None' : tag.message.trim(), chevron: true, onTap: () => _editNote(p)),
+        ]),
+        if (tag.scans.isNotEmpty) ...[
+          const Sect('Recent scans'),
+          PPGroup(children: [
+            for (var i = 0; i < tag.scans.length && i < 5; i++)
+              PPListRow(leading: PPIconBox(PPIcons.pin, background: c.mossT, color: c.moss), title: tag.scans[i].by, subtitle: agoLong(tag.scans[i].t)),
+          ]),
+        ],
+        if (!tag.lost) ...[
+          const SizedBox(height: 16),
+          PPButton('Mark ${p.name} as lost', kind: PPButtonKind.danger, icon: PPIcons.search, height: 44, onTap: () => _markLost(p)),
+        ],
       ],
     );
   }
-
-  void _showPayload(String payload) => showPPSheet(
-        context,
-        title: 'Inside the QR code',
-        builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: ctx.pp.soft, borderRadius: BorderRadius.circular(16)),
-            child: Text(payload, style: PPText.text(15, weight: 600, color: ctx.pp.ink)),
-          ),
-          const SizedBox(height: 10),
-          Text('Plain text only. Nothing is stored online.', style: PPText.caption.copyWith(color: ctx.pp.muted)),
-        ]),
-      );
 }
 
-/// The printable tag preview (always light, so it prints well).
+/// The printable tag (design: a yolk tag on a ring). Always the same colours, so it prints well.
 class _PrintableTag extends StatelessWidget {
   const _PrintableTag({required this.pet, required this.tag, required this.payload});
   final Pet pet;
@@ -217,44 +222,60 @@ class _PrintableTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const ink = Color(0xFF1F3A2E);
-    final accent = tag.lost ? const Color(0xFFB42318) : const Color(0xFFFF8A3D);
-    return Container(
-      width: 260,
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(36),
-        border: Border.all(color: accent, width: 5),
-        boxShadow: const [BoxShadow(color: Color(0x1F1F3A2E), blurRadius: 24, offset: Offset(0, 10))],
-      ),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        // ring hole
-        Container(width: 22, height: 22, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFFDCE3D2), width: 4))),
-        const SizedBox(height: 8),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 40, background: '#FFE6D3', animate: false, label: pet.name),
-          const SizedBox(width: 8),
-          Flexible(child: Text(pet.name, style: PPText.display(28, color: ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
-        ]),
-        const SizedBox(height: 4),
-        Text(tag.lost ? 'I AM LOST · PLEASE SCAN' : 'SCAN ME · HELP ME HOME', style: PPText.overline.copyWith(color: accent)),
-        const SizedBox(height: 10),
-        QrImageView(
-          data: payload,
-          size: 180,
-          padding: EdgeInsets.zero,
-          backgroundColor: Colors.white,
-          errorCorrectionLevel: QrErrorCorrectLevel.M,
-          eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: ink),
-          dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: ink),
-          semanticsLabel: 'QR code for ${pet.name}\'s tag',
+    const ink = PPColors.onYolk;
+    return SizedBox(
+      width: 248,
+      child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 11),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
+            decoration: BoxDecoration(
+              color: PPColors.yolk,
+              borderRadius: BorderRadius.circular(40),
+              boxShadow: const [BoxShadow(color: Color(0x803C2800), blurRadius: 40, spreadRadius: -24, offset: Offset(0, 24))],
+            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                PetShot(name: pet.name, species: pet.species, spec: pet.avatar, photo: pet.photoPath, size: 30, tintColor: '#F5C443'),
+                const SizedBox(width: 8),
+                Flexible(child: Text(pet.name, style: PPText.display(24, spacing: -0.72, color: ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ]),
+              const SizedBox(height: 4),
+              Text(tag.lost ? 'I AM LOST · PLEASE SCAN' : 'SCAN ME · HELP ME HOME', style: PPText.text(10.5, weight: 800, color: ink).copyWith(letterSpacing: .84)),
+              const SizedBox(height: 12),
+              Container(
+                width: 150,
+                height: 150,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                child: QrImageView(
+                  data: payload,
+                  padding: EdgeInsets.zero,
+                  backgroundColor: Colors.white,
+                  errorCorrectionLevel: QrErrorCorrectLevel.M,
+                  eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: ink),
+                  dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: ink),
+                  semanticsLabel: 'QR code for ${pet.name}\'s tag',
+                ),
+              ),
+              if (tag.showAllergies && pet.allergies.trim().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const PPIcon(PPIcons.alert, size: 14, color: ink),
+                  const SizedBox(width: 6),
+                  Flexible(child: Text('Allergic to ${pet.allergies.trim().toLowerCase()}', style: PPText.text(12, weight: 700, color: ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ]),
+              ],
+            ]),
+          ),
         ),
-        const SizedBox(height: 10),
-        if (pet.allergies.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text('Allergic to ${pet.allergies.toLowerCase()}', style: PPText.text(13, weight: 800, color: const Color(0xFF7A4E00))),
-        ],
+        // ring hole, above the tag
+        Container(
+          width: 22,
+          height: 22,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: context.pp.ground, border: Border.all(color: const Color(0xFF8A8178), width: 5)),
+        ),
       ]),
     );
   }
@@ -290,53 +311,62 @@ class TagFinderScreen extends StatelessWidget {
     final p = app.pets.byId(routeArg(context)) ?? app.pets.active;
     if (p == null) return const PPSubPage(title: 'Found a pet', children: [PPEmpty('This tag isn\'t active. An animal shelter can scan for a microchip.')]);
     final tag = app.community.tagFor(p.id);
-    final owner = app.account.firstName == 'there' ? 'the family' : app.account.firstName;
+    final named = tag.showName && app.account.name.trim().isNotEmpty;
+    final owner = named ? app.account.firstName : 'the family';
+    final allergy = tag.showAllergies && p.allergies.trim().isNotEmpty;
     return PPSubPage(
       title: 'You found ${p.name}',
       subtitle: 'Preview of what finders see',
-      bottom: PPButton('Message $owner', icon: PPIcons.msg, onTap: () => _message(context, p.id, p.name, owner)),
+      gap: 10,
+      bottom: tag.showMessage ? PPGoButton('Message ${named ? owner : 'the owner'}', onTap: () => _message(context, p.id, p.name, named ? owner : 'the owner')) : null,
       children: [
         PPCard(
-          color: tag.lost ? c.redSoft : c.leafSoft,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tag.lost ? 'THIS PET IS LOST' : 'THANK YOU FOR HELPING', style: PPText.overline.copyWith(color: tag.lost ? c.redText : c.leaf)),
-            const SizedBox(height: 2),
-            Text(tag.lost ? 'Please help ${p.name} get home!' : '${p.name} lives nearby. Please let $owner know.', style: PPText.headline.copyWith(color: c.ink)),
+          color: tag.lost ? c.sosT : c.mossT,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(children: [
+            PPIcon(tag.lost ? PPIcons.alert : PPIcons.heart, size: 20, color: c.ink),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tag.lost ? 'THIS PET IS LOST' : 'THANK YOU FOR HELPING', style: PPText.eyebrow.copyWith(color: tag.lost ? c.sos : c.moss)),
+                const SizedBox(height: 4),
+                Text(tag.lost ? 'Please help ${p.name} get home!' : '${p.name} lives nearby. Please let $owner know.', style: PPText.h4.copyWith(color: c.ink)),
+              ]),
+            ),
           ]),
         ),
         PPCard(
-          radius: 26,
-          padding: const EdgeInsets.all(20),
+          radius: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
           child: Column(children: [
-            PetAvatar(spec: p.avatar, photo: p.photoPath, size: 140, background: colorHex(c.ground), label: p.name),
-            const SizedBox(height: 10),
-            Text(p.name, style: PPText.screenTitle.copyWith(color: c.ink)),
-            Text([p.speciesLabel, if (p.breed.isNotEmpty) p.breed, p.sex == 'f' ? 'Female' : 'Male'].join(' · '), style: PPText.caption.copyWith(color: c.muted)),
+            PetShot(name: p.name, species: p.species, spec: p.avatar, photo: p.photoPath, size: 150, tintColor: p.photoBg),
+            const SizedBox(height: 12),
+            Text(p.name, style: PPText.d2.copyWith(color: c.ink)),
+            const SizedBox(height: 4),
+            Text([p.speciesLabel, if (p.breed.isNotEmpty) p.breed, p.sex == 'f' ? 'Female' : 'Male'].join(' · '), style: PPText.sm.copyWith(color: c.ink2)),
             if (tag.message.trim().isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text('"${tag.message.trim()}"', textAlign: TextAlign.center, style: PPText.body.copyWith(color: c.ink)),
+              Text('\u201c${tag.message.trim()}\u201d', textAlign: TextAlign.center, style: PPText.p.copyWith(color: c.ink, fontStyle: FontStyle.italic)),
             ],
           ]),
         ),
-        if (p.allergies.isNotEmpty || p.conditions.isNotEmpty)
-          PPCard(
-            color: c.amberSoft,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              PPIcon(PPIcons.warn, color: c.amberText),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  [if (p.allergies.isNotEmpty) 'Allergic to ${p.allergies.toLowerCase()}. Please don\'t give treats.', if (p.conditions.isNotEmpty) 'Health: ${p.conditions}'].join('\n'),
-                  style: PPText.text(15, weight: 700, color: c.amberText),
-                ),
-              ),
-            ]),
+        if (allergy || (tag.showAllergies && p.conditions.trim().isNotEmpty))
+          PPNotice(
+            '',
+            kind: PPNoticeKind.amber,
+            icon: PPIcons.alert,
+            child: Text(
+              [if (allergy) 'Allergic to ${p.allergies.trim().toLowerCase()}. Please don\'t give treats.', if (p.conditions.trim().isNotEmpty) 'Health: ${p.conditions.trim()}'].join('\n'),
+              style: PPText.text(14, weight: 600, color: c.amber),
+            ),
           ),
-        PPButton('Send my location', kind: PPButtonKind.secondary, icon: PPIcons.pin, onTap: () {
+        const SizedBox(height: 2),
+        PPButton('Send my location', kind: PPButtonKind.outline, icon: PPIcons.pin, onTap: () {
           app.community.tagScanned(p.id, 'Shared location: near Maple Street park');
-          toastPP(context, 'Sent. Thank you!');
+          toastPP(context, 'Location sent to $owner');
         }),
-        Text('Your location is only shared when you tap the button. Can\'t reach anyone? An animal shelter can scan ${p.name} for a microchip.', textAlign: TextAlign.center, style: PPText.caption.copyWith(color: c.muted)),
+        const SizedBox(height: 2),
+        Text('Your location is only shared when you tap the button. Can\'t reach anyone? An animal shelter can scan ${p.name} for a microchip.', textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
       ],
     );
   }

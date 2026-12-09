@@ -1,109 +1,131 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/avatar/pet_avatar.dart';
 import '../../core/theme/motion.dart';
+import '../../data/pets_store.dart';
 
-/// Hero backdrop from the design: day = slowly spinning sun, drifting cloud and green hills;
-/// night = moon, twinkling stars and a dark hill. Static when Reduce Motion is on.
-class HomeScene extends StatefulWidget {
-  const HomeScene({super.key, required this.night, this.dark = false});
-  final bool night;
-  final bool dark;
-  @override
-  State<HomeScene> createState() => _HomeSceneState();
-}
+/// Home-only drawing pieces from the design: the wellness ring (`ring()`), the weight sparkline
+/// (`spark()`) and the hero's big pet photo.
 
-class _HomeSceneState extends State<HomeScene> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(seconds: 60));
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
+/// Ring progress (design `ring(pct, size, stroke, fg, track, inner)`). Draws in over 1.2 s once.
+class WellnessRing extends StatelessWidget {
+  const WellnessRing({super.key, required this.value, this.size = 58, this.stroke = 6, required this.color, required this.track, this.child});
+  final double value; // 0..1
+  final double size;
+  final double stroke;
+  final Color color;
+  final Color track;
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
     final reduced = PPMotion.reduced(context);
-    if (reduced) {
-      _c.stop();
-    } else if (!_c.isAnimating) {
-      _c.repeat();
-    }
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (_, _) => CustomPaint(painter: _ScenePainter(t: reduced ? 0 : _c.value * 60, night: widget.night, dark: widget.dark)),
+    return SizedBox(
+      width: size,
+      height: size,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: reduced ? value : 0, end: value.clamp(0, 1)),
+        duration: const Duration(milliseconds: 1200),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, child) => CustomPaint(painter: _RingPainter(value: v, stroke: stroke, color: color, track: track), child: child),
+        child: Center(child: child),
       ),
     );
   }
 }
 
-class _ScenePainter extends CustomPainter {
-  _ScenePainter({required this.t, required this.night, required this.dark});
-  final double t; // seconds
-  final bool night, dark;
-
-  static const _stars = [(40.0, 40.0), (90.0, 80.0), (150.0, 30.0), (220.0, 70.0), (260.0, 120.0), (30.0, 130.0), (330.0, 150.0)];
+class _RingPainter extends CustomPainter {
+  _RingPainter({required this.value, required this.stroke, required this.color, required this.track});
+  final double value, stroke;
+  final Color color, track;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Design grid is 350 wide; hills sit at the bottom of a 300-tall scene.
-    final k = size.width / 350;
-    canvas.save();
-    canvas.translate(0, size.height - 300 * k);
-    canvas.scale(k);
-    final p = Paint();
-    if (night) {
-      p.color = const Color(0xFFF5E6B8);
-      canvas.drawCircle(const Offset(296, 56), 22, p);
-      p.color = const Color(0xFF1F3A2E);
-      canvas.drawCircle(const Offset(306, 48), 20, p);
-      for (final (i, (x, y)) in _stars.indexed) {
-        final period = 2 + i * .4;
-        final o = .2 + .8 * (1 - math.cos(2 * math.pi * t / period)) / 2;
-        p.color = Colors.white.withValues(alpha: t == 0 ? .7 : o);
-        canvas.drawCircle(Offset(x, y), i.isOdd ? 1.6 : 2.2, p);
-      }
-      p.color = const Color(0xFF2A4A3B);
-      canvas.drawPath(_hill(240, 210, 226, 236, 246, 228, 220), p);
-    } else {
-      // sun
-      canvas.save();
-      canvas.translate(296, 58);
-      canvas.rotate(t / 30 * 2 * math.pi);
-      p.color = const Color(0xFFFFC970);
-      canvas.drawCircle(Offset.zero, 20, p);
-      for (var i = 0; i < 8; i++) {
-        canvas.save();
-        canvas.rotate(i * math.pi / 4);
-        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-2, -36, 4, 10), const Radius.circular(2)), p);
-        canvas.restore();
-      }
-      canvas.restore();
-      // cloud drifting
-      final dx = 14 * math.sin(2 * math.pi * t / 12);
-      p.color = dark ? Colors.white.withValues(alpha: .25) : Colors.white;
-      canvas.drawOval(Rect.fromCenter(center: Offset(60 + dx, 60), width: 52, height: 24), p);
-      canvas.drawOval(Rect.fromCenter(center: Offset(80 + dx, 54), width: 36, height: 24), p);
-      p.color = dark ? const Color(0xFF2A4536) : const Color(0xFFDDE7CF);
-      canvas.drawPath(_hill(230, 196, 214, 226, 238, 218, 208), p);
-      p.color = dark ? const Color(0xFF324F3F) : const Color(0xFFCBDAB9);
-      canvas.drawPath(_hill(262, 240, 252, 262, 272, 258, 252, c1x: 90, c2x: 170, mx: 230, c3x: 290, c4x: 330), p);
-    }
-    canvas.restore();
+    final r = (size.width - stroke) / 2;
+    final center = size.center(Offset.zero);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawCircle(center, r, p..color = track);
+    canvas.drawArc(Rect.fromCircle(center: center, radius: r), -math.pi / 2, 2 * math.pi * value, false, p
+      ..color = color
+      ..strokeCap = StrokeCap.round);
   }
 
-  /// "M0 y0 C c1x a, c2x b, mx m C c3x n, c4x o, 350 end L350 300 L0 300Z"
-  Path _hill(double y0, double a, double b, double m, double n, double o, double end, {double c1x = 80, double c2x = 150, double mx = 210, double c3x = 270, double c4x = 320}) => Path()
-    ..moveTo(0, y0)
-    ..cubicTo(c1x, a, c2x, b, mx, m)
-    ..cubicTo(c3x, n, c4x, o, 350, end)
-    ..lineTo(350, 300)
-    ..lineTo(0, 300)
-    ..close();
+  @override
+  bool shouldRepaint(_RingPainter o) => o.value != value || o.color != color || o.track != track || o.stroke != stroke;
+}
+
+/// Sparkline with an end dot (design `spark(values, color, w, h)`).
+class Sparkline extends StatelessWidget {
+  const Sparkline({super.key, required this.values, required this.color, this.width = 120, this.height = 30});
+  final List<double> values;
+  final Color color;
+  final double width, height;
 
   @override
-  bool shouldRepaint(_ScenePainter o) => o.t != t || o.night != night || o.dark != dark;
+  Widget build(BuildContext context) => SizedBox(width: width, height: height, child: CustomPaint(painter: _SparkPainter(values, color)));
 }
+
+class _SparkPainter extends CustomPainter {
+  _SparkPainter(this.values, this.color);
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+    final lo = values.reduce(math.min), hi = values.reduce(math.max);
+    final span = hi - lo == 0 ? 1 : hi - lo;
+    Offset pt(int i) => Offset(size.width * i / (values.length - 1), 3 + (size.height - 6) * (1 - (values[i] - lo) / span));
+    final path = Path()..moveTo(pt(0).dx, pt(0).dy);
+    for (var i = 1; i < values.length; i++) {
+      path.lineTo(pt(i).dx, pt(i).dy);
+    }
+    canvas.drawPath(path, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = color);
+    canvas.drawCircle(pt(values.length - 1), 3.2, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_SparkPainter o) => o.color != color || o.values.join(',') != values.join(',');
+}
+
+/// The pet's big photo in the yolk hero: the bundled cut-out photo with no circle (it sits on the
+/// card's yolk), the owner's own photo in a soft rounded frame, or the cartoon when there is no photo.
+class HeroPetPhoto extends StatelessWidget {
+  const HeroPetPhoto({super.key, required this.pet, this.height = 220, this.mood});
+  final Pet pet;
+  final double height;
+  final String? mood;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = pet.photoPath;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    if (photo != null && photo.startsWith('asset:')) {
+      return Image.asset(photo.substring(6), fit: BoxFit.contain, alignment: Alignment.bottomRight, height: height, cacheHeight: (height * dpr).round(), gaplessPlayback: true);
+    }
+    if (photo != null && File(photo).existsSync()) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(0, 16, 16, 42),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: Image.file(File(photo), fit: BoxFit.cover, cacheHeight: (height * dpr).round(), gaplessPlayback: true),
+        ),
+      );
+    }
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: PetAvatar(spec: pet.avatar, size: math.min(height, 200), background: null, mood: mood, label: pet.name),
+    );
+  }
+}
+

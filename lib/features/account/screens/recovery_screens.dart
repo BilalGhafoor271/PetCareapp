@@ -114,18 +114,32 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final c = context.pp;
     return PPSubPage(
       title: 'Forgot password',
+      gap: 0,
       bottom: _noCode ? null : PPButton(_busy ? 'One moment…' : 'Set new password', onTap: _busy ? null : _reset),
       children: [
-        Text('Use the recovery code you saved when you made your account.', style: PPText.body.copyWith(color: c.ink2)),
+        PPCard(
+          color: c.skyT,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            PPIcon(PPIcons.info, size: 20, color: c.ink),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text("Use the recovery code you saved when you made your account. It's 12 letters and numbers.", style: PPText.sm.copyWith(color: c.ink)),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 18),
         PPField(label: 'Email', controller: _email, keyboardType: TextInputType.emailAddress, hint: 'you@example.com', onChanged: (_) => setState(() => _noCode = false)),
+        const SizedBox(height: 18),
         if (_noCode) ...[
           PPCard(
-            color: c.amberSoft,
-            child: Text('This account was made before recovery codes, so its password can\'t be reset. If you can\'t remember it, you can remove the account from this phone and start again.', style: PPText.text(15, color: c.amberText)),
+            color: c.amberT,
+            child: Text('This account was made before recovery codes, so its password can\'t be reset. If you can\'t remember it, you can remove the account from this phone and start again.', style: PPText.sm.copyWith(color: c.ink)),
           ),
+          const SizedBox(height: 12),
           PPButton('Remove and start over', kind: PPButtonKind.danger, onTap: _startOver),
         ] else ...[
-          PPField(label: 'Recovery code', controller: _code, hint: 'e.g. K7QD-M2PX-9HTA'),
+          _CodeField(controller: _code),
+          const SizedBox(height: 18),
           PPField(
             label: 'New password',
             controller: _pass,
@@ -135,9 +149,80 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             helper: _error,
             error: _error != null,
           ),
+          const SizedBox(height: 12),
+          Text("Lost the code too? Your data can't be recovered without it — that's the trade-off for keeping it all on your phone.", style: PPText.xs.copyWith(color: c.muted)),
         ],
       ],
     );
+  }
+}
+
+/// "Recovery code" field: like [PPField] but with tabular figures and wide letter spacing (design 03).
+class _CodeField extends StatefulWidget {
+  const _CodeField({required this.controller});
+  final TextEditingController controller;
+  @override
+  State<_CodeField> createState() => _CodeFieldState();
+}
+
+class _CodeFieldState extends State<_CodeField> {
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final on = _focus.hasFocus;
+    final none = OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none);
+    // design: ui-monospace with .08em tracking; the bundled Figtree with tabular figures keeps it readable everywhere
+    TextStyle mono(Color color) => PPText.text(15.5, color: color).copyWith(
+          letterSpacing: 15.5 * .08,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(2, 0, 2, 8), child: Text('Recovery code', style: PPText.label.copyWith(color: c.ink2))),
+      AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: 54,
+        alignment: Alignment.centerLeft,
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: on ? c.ink : c.line),
+          boxShadow: on ? [BoxShadow(color: PPColors.yolk.withValues(alpha: .35), spreadRadius: 4)] : null,
+        ),
+        child: TextField(
+          focusNode: _focus,
+          controller: widget.controller,
+          textCapitalization: TextCapitalization.characters,
+          autocorrect: false,
+          enableSuggestions: false,
+          cursorColor: c.ink,
+          style: mono(c.ink),
+          decoration: InputDecoration(
+            hintText: 'K7QD-M2PX-9HTA',
+            hintStyle: mono(c.muted),
+            filled: false,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+            border: none,
+            enabledBorder: none,
+            focusedBorder: none,
+          ),
+        ),
+      ),
+    ]);
   }
 }
 

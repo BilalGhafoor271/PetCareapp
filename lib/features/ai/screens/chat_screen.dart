@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/format.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/repo.dart';
+import '../../../engine/no_vet.dart';
 import '../../../engine/symptom_engine.dart';
 import '../../../engine/triage.dart';
 import '../ai_brain.dart';
@@ -127,13 +129,18 @@ class _ChatScreenState extends State<ChatScreen> {
       final mem = app.ai.memory(pet.id);
       final c = ctx.pp;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(app.account.aiMemory ? 'What I remember about ${pet.name}' : 'AI memory is off. Chats are not saved.', style: PPText.label.copyWith(color: c.ink)),
-        const SizedBox(height: 8),
-        if (app.account.aiMemory && mem.isEmpty) Text('Nothing yet. Tell me things like "${pet.name} is allergic to beef".', style: PPText.caption.copyWith(color: c.muted)),
+        Text(app.account.aiMemory ? 'What I remember about ${pet.name}' : 'AI memory is off. Chats are not saved.', style: PPText.label.copyWith(color: c.ink2)),
+        const SizedBox(height: 4),
+        if (app.account.aiMemory && mem.isEmpty) Text('Nothing yet. Tell me things like "${pet.name} is allergic to beef".', style: PPText.xs.copyWith(color: c.ink3)),
         if (app.account.aiMemory) BulletList(mem),
         const SizedBox(height: 16),
-        Text('Runs fully on your phone. Nothing is sent online.', style: PPText.caption.copyWith(color: c.muted)),
+        Text('Runs fully on your phone. Nothing is sent online.', style: PPText.xs.copyWith(color: c.ink3)),
         const SizedBox(height: 16),
+        PPButton('AI settings', kind: PPButtonKind.secondary, icon: PPIcons.sliders, onTap: () {
+          Navigator.pop(ctx);
+          Navigator.pushNamed(context, Routes.aiSettings);
+        }),
+        const SizedBox(height: 8),
         PPButton('Clear this chat', kind: PPButtonKind.danger, onTap: () {
           app.ai.clearChat(pet.id);
           setState(_session.clear);
@@ -150,94 +157,120 @@ class _ChatScreenState extends State<ChatScreen> {
     final pet = app.pets.active;
     final msgs = _messages(app);
     final name = pet?.name ?? 'your pet';
+    final he = pet?.sex == 'f' ? 'she' : 'he';
     final lastAi = msgs.lastWhere((m) => m.fromAi, orElse: () => ChatMsg(id: '', fromAi: true, text: '', date: DateTime.now()));
     final chips = _typing ? const <String>[] : (msgs.isEmpty ? ['$name is vomiting', 'Is chocolate safe?', 'First aid for choking', 'How much exercise?'] : lastAi.chips);
+    final petLine = pet == null ? '' : [pet.name, if (pet.ageLabel.isNotEmpty) pet.ageLabel, if (pet.weightKg != null) Fmt.weight(pet.weightKg!, app.account.weightUnit)].join(' · ');
+
+    final items = <Widget>[];
+    for (var i = 0; i < msgs.length; i++) {
+      final m = msgs[i];
+      if (i == 0 || m.date.difference(msgs[i - 1].date).inMinutes > 30) {
+        items.add(Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 2 : 6, bottom: 14),
+          child: Text('${Fmt.dayLabel(m.date)} · ${Fmt.time(m.date)}', textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.ink3)),
+        ));
+      }
+      items.add(Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: m.fromAi ? _AiBubble(m, petLine: petLine, he: he, onAction: (a) => _action(m, a)) : _UserBubble(m.text),
+      ));
+    }
 
     return Scaffold(
       backgroundColor: c.ground,
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.line))),
-            child: Row(children: [
-              PPIconButton(PPIcons.back, label: 'Back', square: true, background: Colors.transparent, onTap: () => Navigator.of(context).maybePop()),
-              const SizedBox(width: 4),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text('Petlee AI', style: PPText.headline.copyWith(color: c.ink, fontSize: 16)),
-                  Text('About $name · offline', style: PPText.caption.copyWith(color: c.skyText, fontSize: 12)),
-                ]),
-              ),
-              PPIconButton(PPIcons.gear, label: 'Chat options', background: Colors.transparent, onTap: _menu),
-            ]),
+          // nav bar (design `.nb`)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+            child: SizedBox(
+              height: 52,
+              child: Row(children: [
+                PPIconButton(PPIcons.back, label: 'Back', onTap: () => Navigator.of(context).maybePop()),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('Petlee AI', style: PPText.h4.copyWith(color: c.ink), maxLines: 1),
+                    Text('About $name · works offline', style: PPText.text(12, color: c.ink3), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                const SizedBox(width: 10),
+                PPIconButton(PPIcons.sliders, label: 'Chat options', background: Colors.transparent, onTap: _menu),
+              ]),
+            ),
           ),
           Expanded(
             child: ListView(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              padding: const EdgeInsets.fromLTRB(20, 2, 20, 16),
               children: [
                 if (msgs.isEmpty) _Welcome(name: name),
-                for (final m in msgs) Padding(padding: const EdgeInsets.only(bottom: 12), child: m.fromAi ? _AiBubble(m, onAction: (a) => _action(m, a)) : _UserBubble(m.text)),
+                ...items,
                 if (_typing) const _Typing(),
               ],
             ),
           ),
+          // dock
           Container(
-            padding: EdgeInsets.fromLTRB(14, 10, 14, 10 + MediaQuery.paddingOf(context).bottom),
-            decoration: BoxDecoration(color: c.ground, border: Border(top: BorderSide(color: c.line))),
+            padding: EdgeInsets.fromLTRB(20, 8, 20, 12 + MediaQuery.paddingOf(context).bottom),
+            color: c.ground,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
               if (_live.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(children: [
-                    const AiLabel('Sounds like'),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(children: [
-                          for (final s in _live)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: SkyChip(s.condition.shortName, height: 34, onTap: () => Navigator.pushNamed(context, Routes.condition, arguments: s.id)),
-                            ),
-                        ]),
-                      ),
-                    ),
-                  ]),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    child: Row(children: [
+                      Text('Sounds like', style: PPText.text(12, weight: 700, color: c.ink3)),
+                      for (final s in _live)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: SmallChip(s.condition.shortName, onTap: () => Navigator.pushNamed(context, Routes.condition, arguments: s.id)),
+                        ),
+                    ]),
+                  ),
                 ),
               if (chips.isNotEmpty && _live.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    child: Row(children: [for (final q in chips) Padding(padding: const EdgeInsets.only(right: 8), child: SkyChip(q, height: 36, onTap: () => _send(q)))]),
+                    clipBehavior: Clip.none,
+                    child: Row(children: [for (final q in chips) Padding(padding: const EdgeInsets.only(right: 8), child: SmallChip(q, onTap: () => _send(q)))]),
                   ),
                 ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 5, 5, 5),
-                decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: c.isDark ? c.skySoft : const Color(0xFFCFE0F3), width: 1.5)),
-                child: Row(children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('ai-chat-input'),
-                      controller: _ctl,
-                      onChanged: _onChanged,
-                      onSubmitted: _send,
-                      textInputAction: TextInputAction.send,
-                      minLines: 1,
-                      maxLines: 4,
-                      style: PPText.text(16, color: c.ink),
-                      decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: 'Ask about $name', hintStyle: PPText.text(16, color: c.muted), contentPadding: const EdgeInsets.symmetric(vertical: 12)),
-                    ),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Expanded(
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    padding: const EdgeInsets.fromLTRB(18, 0, 6, 0),
+                    decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(26), border: Border.all(color: c.line)),
+                    child: Row(children: [
+                      Expanded(
+                        child: TextField(
+                          key: const Key('ai-chat-input'),
+                          controller: _ctl,
+                          onChanged: _onChanged,
+                          onSubmitted: _send,
+                          textInputAction: TextInputAction.send,
+                          minLines: 1,
+                          maxLines: 4,
+                          cursorColor: c.ink,
+                          style: PPText.text(15.5, color: c.ink),
+                          decoration: InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: 'Ask about $name', hintStyle: PPText.text(15.5, color: c.ink3), contentPadding: const EdgeInsets.symmetric(vertical: 15)),
+                        ),
+                      ),
+                      PPIconButton(PPIcons.mic, label: 'Dictate', background: Colors.transparent, color: c.ink2, onTap: () => toastPP(context, "Tap the mic on your keyboard to dictate.")),
+                    ]),
                   ),
-                  PPIconButton(PPIcons.send, key: const Key('ai-chat-send'), label: 'Send', background: c.sky, color: Colors.white, onTap: () => _send(_ctl.text)),
-                ]),
-              ),
-              const SizedBox(height: 6),
+                ),
+                const SizedBox(width: 8),
+                PPIconButton(PPIcons.up, key: const Key('ai-chat-send'), label: 'Send', size: 52, iconSize: 22, background: c.btn, color: c.btnFg, border: false, onTap: () => _send(_ctl.text)),
+              ]),
+              const SizedBox(height: 10),
               const AiDisclaimer(text: 'General guidance, not a diagnosis. Works offline.'),
             ]),
           ),
@@ -247,19 +280,35 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
+/// First visit: a short hello from Petlee AI in the reply style.
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.name});
   final String name;
   @override
   Widget build(BuildContext context) {
+    final c = context.pp;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: PPAiNote(
-        title: 'PAWPILOT AI',
-        child: Text('Hi! Tell me what is going on with $name. I can check symptoms, foods and first aid, right on your phone.'),
+      padding: const EdgeInsets.only(bottom: 16, top: 6),
+      child: _AiRow(
+        child: PPCard(
+          radius: 22,
+          child: Text('Hi! Tell me what is going on with $name. I can check symptoms, foods and first aid, right on your phone.', style: PPText.p.copyWith(color: c.ink)),
+        ),
       ),
     );
   }
+}
+
+/// Logo on the left, reply on the right.
+class _AiRow extends StatelessWidget {
+  const _AiRow({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(padding: EdgeInsets.only(top: 2), child: PetleeMark(size: 28)),
+        const SizedBox(width: 8),
+        Expanded(child: child),
+      ]);
 }
 
 class _UserBubble extends StatelessWidget {
@@ -270,53 +319,85 @@ class _UserBubble extends StatelessWidget {
     final c = context.pp;
     return Align(
       alignment: Alignment.centerRight,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 290),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(color: c.ink, borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(6))),
-          child: Text(text, style: PPText.text(16, height: 22, color: c.onInk)),
+      child: FractionallySizedBox(
+        widthFactor: .82,
+        alignment: Alignment.centerRight,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(color: c.btn, borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(6))),
+            child: Text(text, style: PPText.text(14.5, height: 21, color: c.btnFg)),
+          ),
         ),
       ),
     );
   }
 }
 
+/// Chat urgency tag (design: "Likely OK at home").
+const _chatUrgency = {'monitor': 'Likely OK at home', 'soon': 'Watch closely', 'today': 'Needs care today', 'emergency': 'Emergency'};
+
 class _AiBubble extends StatelessWidget {
-  const _AiBubble(this.m, {required this.onAction});
+  const _AiBubble(this.m, {required this.onAction, required this.petLine, required this.he});
   final ChatMsg m;
   final ValueChanged<ChatAction> onAction;
+  final String petLine;
+  final String he;
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-      Container(width: 30, height: 30, decoration: BoxDecoration(color: c.sky, shape: BoxShape.circle), alignment: Alignment.center, child: PPIcon(PPIcons.paw, size: 16, color: Colors.white)),
-      const SizedBox(width: 8),
-      Flexible(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(color: c.surface, borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomRight: Radius.circular(20), bottomLeft: Radius.circular(6))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (m.urgency != null) ...[Align(alignment: Alignment.centerRight, child: urgencyBadge(context, m.urgency!)), const SizedBox(height: 6)],
-            Text(m.text, style: PPText.text(16, height: 22, color: c.ink)),
-            if (m.bullets.isNotEmpty) BulletList(m.bullets, dot: c.sky),
-            if (m.actions.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final a in m.actions)
-                  PPPillButton(
-                    a.label,
-                    icon: a.kind == 'danger' ? PPIcons.alarm : PPIcons.arrow,
-                    background: a.kind == 'danger' ? c.redSoft : c.skySoft,
-                    color: a.kind == 'danger' ? c.redText : c.skyText,
-                    onTap: () => onAction(a),
-                  ),
-              ]),
-            ],
-          ]),
+    final u = m.urgency;
+    final tri = m.triage == null ? null : TriageResult.fromJson(m.triage!);
+    final watch = tri == null || u == 'emergency' ? const <String>[] : cleanList(tri.goNowIf).take(2).map((s) => lowerFirst(s.replaceAll(RegExp(r'\bthey\b', caseSensitive: false), he).replaceAll(RegExp(r'\.$'), ''))).toList();
+    final noteStyle = PPText.text(12.5, height: 18.1, color: c.amber);
+    return _AiRow(
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: c.surface,
+          border: Border.all(color: c.line),
+          borderRadius: const BorderRadius.only(topLeft: Radius.circular(6), topRight: Radius.circular(22), bottomLeft: Radius.circular(22), bottomRight: Radius.circular(22)),
         ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (u != null) ...[
+            Row(children: [
+              urgencyBadge(context, u, text: _chatUrgency[u] ?? urgencyLabel(u)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(petLine, textAlign: TextAlign.right, style: PPText.xs.copyWith(color: c.ink3), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ]),
+            const SizedBox(height: 12),
+          ],
+          Text(m.text, style: PPText.p.copyWith(color: c.ink)),
+          if (m.bullets.isNotEmpty) ...[
+            if (u != null && u != 'emergency') ...[
+              const SizedBox(height: 12),
+              Text(u == 'today' ? 'Do this today' : 'For the next 24 hours', style: PPText.h4.copyWith(color: c.ink)),
+            ],
+            BulletList(m.bullets),
+          ],
+          if (watch.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            PPNotice('', icon: PPIcons.alert, child: Text.rich(TextSpan(style: noteStyle, children: [
+              TextSpan(text: 'Get help fast', style: noteStyle.copyWith(fontWeight: FontWeight.w700)),
+              TextSpan(text: ' if ${joinOr(watch)}.'),
+            ]))),
+          ],
+          if (m.actions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final a in m.actions)
+                SmallChip(
+                  a.kind == 'triage' ? 'Full check' : a.label,
+                  icon: a.kind == 'danger' ? PPIcons.phone : (a.kind == 'triage' ? PPIcons.arrow : null),
+                  color: a.kind == 'danger' ? c.sos : null,
+                  onTap: () => onAction(a),
+                ),
+            ]),
+          ],
+        ]),
       ),
-    ]);
+    );
   }
 }
 
@@ -340,12 +421,12 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
     final c = context.pp;
     return Semantics(
       label: 'Petlee AI is typing',
-      child: Row(children: [
-        Container(width: 30, height: 30, decoration: BoxDecoration(color: c.sky, shape: BoxShape.circle), alignment: Alignment.center, child: PPIcon(PPIcons.paw, size: 16, color: Colors.white)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(padding: EdgeInsets.only(top: 2), child: PetleeMark(size: 28)),
         const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(color: c.surface, border: Border.all(color: c.line), borderRadius: const BorderRadius.only(topLeft: Radius.circular(6), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(20))),
           child: AnimatedBuilder(
             animation: _a,
             builder: (_, _) => Row(mainAxisSize: MainAxisSize.min, children: [
@@ -354,7 +435,7 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: Opacity(
                     opacity: PPMotion.reduced(context) ? .6 : (.3 + .7 * (1 - ((_a.value * 3 - i) % 3).clamp(0, 1))).clamp(.3, 1),
-                    child: Container(width: 8, height: 8, decoration: BoxDecoration(color: c.skyText, shape: BoxShape.circle)),
+                    child: Container(width: 7, height: 7, decoration: BoxDecoration(color: c.ink3, shape: BoxShape.circle)),
                   ),
                 ),
             ]),

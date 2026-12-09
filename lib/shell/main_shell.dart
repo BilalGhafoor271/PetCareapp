@@ -46,11 +46,11 @@ class _MainShellState extends State<MainShell> {
             height: 120,
             child: IgnorePointer(
               child: DecoratedBox(
-                decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.ground.withValues(alpha: 0), c.ground.withValues(alpha: .92), c.ground], stops: const [0, .45, 1])),
+                decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.ground.withValues(alpha: 0), c.ground], stops: const [0, .55])),
               ),
             ),
           ),
-          Positioned(left: 14, right: 14, bottom: 14 + MediaQuery.paddingOf(context).bottom * .6, child: PPTabBar(current: _tab, onSelect: goTo)),
+          Positioned(left: 16, right: 16, bottom: 26 + MediaQuery.paddingOf(context).bottom * .3, child: PPTabBar(current: _tab, onSelect: goTo)),
         ]),
       ),
     );
@@ -66,77 +66,66 @@ class ShellScope extends InheritedWidget {
   bool updateShouldNotify(ShellScope old) => old.current != current;
 }
 
-/// Floating glass tab bar with a sliding pill (sky blue on the AI tab).
+/// Floating ink capsule tab bar (design v2): the current tab is a yolk pill with its label,
+/// the others are icons only.
 class PPTabBar extends StatelessWidget {
   const PPTabBar({super.key, required this.current, required this.onSelect});
   final AppTab current;
   final ValueChanged<AppTab> onSelect;
 
-  static final _items = [
-    (AppTab.home, 'Home', PPIcons.tabHome),
-    (AppTab.health, 'Health', PPIcons.tabHealth),
-    (AppTab.money, 'Money', PPIcons.tabMoney),
-    (AppTab.community, 'Community', PPIcons.tabCommunity),
-    (AppTab.ai, 'AI', PPIcons.tabAI),
+  static const _items = [
+    (AppTab.home, 'Home', PPIcons.home),
+    (AppTab.health, 'Health', PPIcons.heart),
+    (AppTab.money, 'Money', PPIcons.wallet),
+    (AppTab.community, 'Community', PPIcons.users),
+    (AppTab.ai, 'Ask', PPIcons.ask),
   ];
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     final reduced = PPMotion.reduced(context);
-    final ai = current == AppTab.ai;
+    final dur = reduced ? Duration.zero : const Duration(milliseconds: 250);
     return Container(
       height: 66,
-      padding: const EdgeInsets.all(6),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: c.surface.withValues(alpha: .96),
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: const [BoxShadow(color: Color(0x241F3A2E), blurRadius: 28, offset: Offset(0, 8))],
+        color: c.tab,
+        borderRadius: BorderRadius.circular(999),
+        boxShadow: const [BoxShadow(color: Color(0x8C140E08), blurRadius: 40, spreadRadius: -16, offset: Offset(0, 18))],
       ),
-      child: LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth / 5;
-        return Stack(children: [
-          AnimatedPositioned(
-            duration: reduced ? Duration.zero : const Duration(milliseconds: 550),
-            curve: const Cubic(0.34, 1.22, 0.64, 1),
-            left: current.index * w,
-            top: 0,
-            bottom: 0,
-            width: w,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 350),
-              margin: const EdgeInsets.symmetric(horizontal: 2),
-              decoration: BoxDecoration(color: ai ? c.skySoft : c.leafSoft, borderRadius: BorderRadius.circular(20)),
-            ),
-          ),
-          Row(children: [
-            for (final (tab, label, icon) in _items)
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: tab == current,
-                  label: label,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onSelect(tab),
-                    child: ExcludeSemantics(
-                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        AnimatedScale(
-                          scale: tab == current && !reduced ? 1.08 : 1,
-                          duration: const Duration(milliseconds: 350),
-                          curve: const Cubic(0.34, 1.5, 0.64, 1),
-                          child: PPIcon(PPIcons.tab(icon, filled: tab == current), size: 24, color: tab == current ? (tab == AppTab.ai ? c.skyText : c.ink) : c.muted),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(label, style: PPText.tab.copyWith(color: tab == current ? (tab == AppTab.ai ? c.skyText : c.ink) : c.muted, fontWeight: tab == current ? FontWeight.w800 : FontWeight.w600)),
-                      ]),
-                    ),
-                  ),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        for (final (tab, label, icon) in _items)
+          _slot(tab == current, Semantics(
+            button: true,
+            selected: tab == current,
+            label: label,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onSelect(tab),
+              child: ExcludeSemantics(
+                child: AnimatedContainer(
+                  duration: dur,
+                  curve: Curves.easeOut,
+                  height: 50,
+                  constraints: const BoxConstraints(minWidth: 46),
+                  padding: tab == current ? const EdgeInsets.fromLTRB(12, 0, 15, 0) : EdgeInsets.zero,
+                  decoration: BoxDecoration(color: tab == current ? PPColors.yolk : Colors.transparent, borderRadius: BorderRadius.circular(999)),
+                  child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                    PPIcon(icon, size: 22, color: tab == current ? PPColors.onYolk : c.tabFg),
+                    if (tab == current) ...[
+                      const SizedBox(width: 7),
+                      Flexible(child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: PPText.tab.copyWith(color: PPColors.onYolk))),
+                    ],
+                  ]),
                 ),
               ),
-          ]),
-        ]);
-      }),
+            ),
+          )),
+      ]),
     );
   }
+
+  /// Only the active pill may shrink (its label fades), so icons never get squeezed.
+  static Widget _slot(bool active, Widget child) => active ? Flexible(child: child) : child;
 }

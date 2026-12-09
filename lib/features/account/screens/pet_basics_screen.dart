@@ -10,7 +10,7 @@ import '../../../data/app_services.dart';
 import '../../../data/content.dart';
 import '../../../data/pets_store.dart';
 import '../../../data/repo.dart';
-import '../widgets/account_widgets.dart';
+import '../../../core/avatar/sample_photos.dart';
 import 'studio_screen.dart';
 
 /// 03 · Add or edit a pet. Arguments: String? petId (null = add a new pet).
@@ -144,106 +144,134 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
     if (ok && mounted) await context.appRead.signOut();
   }
 
+  /// Species tile (design `speciesGrid`): photo on its tint (or a paw for Other) and the name.
   Widget _speciesTile(String key, String label) {
     final c = context.pp;
     final on = _species == key;
+    final sample = switch (key) {
+      'dog' => 'milo',
+      'cat' => 'miso',
+      'rabbit' => 'thumper',
+      'guinea' => 'guinea pig',
+      'hamster' => 'hamster',
+      'ferret' => 'ferret',
+      _ => null,
+    };
     return PPTap(
       onTap: () => setState(() => _species = key),
       selected: on,
       semanticLabel: label,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
-        curve: PPMotion.spring,
-        height: 86,
-        transform: Matrix4.translationValues(0, on ? -2 : 0, 0),
+        padding: const EdgeInsets.fromLTRB(4, 10, 4, 9),
         decoration: BoxDecoration(
-          color: on ? c.ink : c.surface,
+          color: on ? c.btn : c.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: on ? c.ink : c.line, width: 1.5),
+          border: Border.all(color: on ? Colors.transparent : c.line),
         ),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            key == 'other'
-                ? PPIcon(PPIcons.paw, size: 30, color: on ? c.onInk : c.ink)
-                : PetAvatar(spec: AvatarSpec.forSpecies(key), size: 38, background: on ? '#FFFFFF' : '#EEF2E6', animate: false, label: label),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: PPText.text(13, weight: 700, color: on ? c.onInk : c.ink),
+            SizedBox(
+              width: 44,
+              height: 44,
+              child: sample == null
+                  ? Center(child: PPIcon(PPIcons.paw, size: 22, color: on ? c.btnFg : c.ink))
+                  : PetPic(name: sample, species: key, size: 44, label: label),
             ),
+            const SizedBox(height: 6),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: PPText.text(12, weight: 600, color: on ? c.btnFg : c.ink)),
           ],
         ),
       ),
     );
   }
 
+  Widget _label(String text, {String? optional}) {
+    final c = context.pp;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),
+      child: Row(children: [
+        Expanded(child: Text(text, style: PPText.label.copyWith(color: c.ink2))),
+        if (optional != null) Text(optional, style: PPText.text(13, color: c.muted)),
+      ]),
+    );
+  }
+
+  Widget _birthdayField() {
+    final c = context.pp;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(2, 0, 2, 8), child: Text('Birthday', style: PPText.label.copyWith(color: c.ink2))),
+      PPTap(
+        onTap: _pickBirthday,
+        semanticLabel: _birthday == null ? 'Birthday: pick a date' : 'Birthday: ${Fmt.date(_birthday!, withYear: true)}',
+        child: Container(
+          height: 54,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line)),
+          child: Row(children: [
+            Expanded(
+              child: Text(
+                _birthday == null ? 'Pick a date' : Fmt.date(_birthday!, withYear: true),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: PPText.text(15.5, color: _birthday == null ? c.muted : c.ink),
+              ),
+            ),
+            PPIcon(PPIcons.cal, size: 18, color: c.muted),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
   List<Widget> _fields() {
     final c = context.pp;
-    final unit = context.app.account.weightUnit;
-    final sp = _speciesList;
+    final app = context.app;
+    final unit = app.account.weightUnit;
+    final p = _editing;
     final petName = _name.text.trim().isEmpty ? 'your pet' : _name.text.trim();
+    final owner = app.account.name.trim().isEmpty ? 'you' : app.account.name.trim();
     return [
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Species', style: PPText.label.copyWith(color: c.ink)),
-          const SizedBox(height: 10),
-          GridView.count(
-            crossAxisCount: 4,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: .86,
-            padding: const EdgeInsets.only(top: 2),
-            children: [for (final (k, l) in sp) _speciesTile(k, l)],
-          ),
-        ],
-      ),
-      PPField(label: 'Name', controller: _name, hint: 'e.g. Milo', onChanged: (_) => setState(() => _error = null), helper: _error, textInputAction: TextInputAction.next),
-      PPField(label: 'Breed', controller: _breed, hint: 'e.g. Beagle mix (optional)', textInputAction: TextInputAction.next),
+      if (p == null)
+        Text("Who's joining?", style: PPText.d3.copyWith(color: c.ink))
+      else
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 6),
+          child: Row(children: [
+            PetAvatar(spec: p.avatar, photo: p.photoPath, size: 64, background: petTint(p.species, name: p.name, chosen: p.photoBg), animate: false, label: p.name),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p.name, style: PPText.h3.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                Text(
+                  [if (p.birthday != null) 'Born ${Fmt.date(p.birthday!, withYear: true)}', 'Owner: $owner'].join(' · '),
+                  style: PPText.xs.copyWith(color: c.muted),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      _label('Species'),
+      LayoutBuilder(builder: (context, box) {
+        final w = (box.maxWidth - 3 * 8) / 4;
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [for (final (k, l) in _speciesList) SizedBox(width: w, child: _speciesTile(k, l))],
+        );
+      }),
+      _label('Name'),
+      PPField(controller: _name, hint: 'e.g. Milo', onChanged: (_) => setState(() => _error = null), helper: _error, error: _error != null, textInputAction: TextInputAction.next),
+      _label('Breed', optional: p == null ? 'Optional' : null),
+      PPField(controller: _breed, hint: 'e.g. Beagle mix', textInputAction: TextInputAction.next),
+      const SizedBox(height: 18),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Birthday', style: PPText.label.copyWith(color: c.ink)),
-                const SizedBox(height: 8),
-                PPTap(
-                  onTap: _pickBirthday,
-                  semanticLabel: 'Birthday',
-                  child: Container(
-                    height: 54,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: c.line, width: 1.5),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _birthday == null ? 'Pick a date' : Fmt.date(_birthday!, withYear: true),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: PPText.text(17, weight: _birthday == null ? 500 : 600, color: _birthday == null ? c.muted : c.ink),
-                          ),
-                        ),
-                        PPIcon(PPIcons.calendar, size: 18, color: c.muted),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
+          Expanded(child: _birthdayField()),
+          const SizedBox(width: 10),
           Expanded(
             child: PPField(
               label: 'Weight',
@@ -256,64 +284,58 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
           ),
         ],
       ),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Sex', style: PPText.label.copyWith(color: c.ink)),
-          const SizedBox(height: 10),
-          PPSegmented<String>(options: const [('m', 'Male'), ('f', 'Female')], value: _sex, onChanged: (v) => setState(() => _sex = v)),
-        ],
+      _label('Sex'),
+      PPSegmented<String>(options: const [('m', 'Male'), ('f', 'Female')], value: _sex, onChanged: (v) => setState(() => _sex = v)),
+      const SizedBox(height: 12),
+      PPCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Spayed or neutered', style: PPText.h4.copyWith(color: c.ink)),
+              const SizedBox(height: 4),
+              Text(
+                p != null && _neutered ? "$petName won't appear in breeding search" : 'Used for breeding listings and AI advice',
+                style: PPText.xs.copyWith(color: c.muted),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          PPSwitch(value: _neutered, onChanged: (v) => setState(() => _neutered = v)),
+        ]),
       ),
-      PPSwitchRow(label: 'Spayed or neutered', value: _neutered, onChanged: (v) => setState(() => _neutered = v)),
-      PPField(label: 'Allergies', controller: _allergies, hint: 'e.g. Chicken (optional)'),
-      PPField(label: 'Long-term conditions', controller: _conditions, hint: 'e.g. Arthritis (optional)', helper: 'The AI uses this to tailor advice to $petName.'),
+      // Not in the design's form, but the only place to keep them up to date: the AI and Health read these.
+      if (p != null) ...[
+        _label('Allergies', optional: 'Optional'),
+        PPField(controller: _allergies, hint: 'e.g. Chicken'),
+        _label('Long-term conditions', optional: 'Optional'),
+        PPField(controller: _conditions, hint: 'e.g. Arthritis', helper: 'The AI uses this to tailor advice to $petName.'),
+      ],
     ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.pp;
-    final name = _name.text.trim();
-    final cta = _editing != null ? 'Save changes' : "Next: create ${name.isEmpty ? 'the' : "$name's"} avatar";
-    final bottom = PPButton(cta, trailingIcon: _editing == null ? PPIcons.arrow : null, onTap: _save);
-
-    final fields = _fields();
-    if (!_onboarding) {
-      return PPSubPage(
-        title: _editing == null ? 'Add a pet' : 'Edit ${_editing!.name}',
-        onBack: _back,
-        bottom: bottom,
-        children: [for (var i = 0; i < fields.length; i++) PPEnter(index: i.clamp(0, 5), child: fields[i])],
-      );
-    }
-
+    final p = _editing;
+    final bottom = p != null ? PPButton('Save changes', onTap: _save) : PPGoButton('Next: add a photo', onTap: _save);
+    final page = PPSubPage(
+      title: p == null ? 'Add a pet' : 'Edit ${p.name}',
+      subtitle: p == null ? 'Step 1 of 2' : null,
+      onBack: _back,
+      gap: 0,
+      trailing: p == null
+          ? null
+          : PPIconButton(PPIcons.edit, label: "Change ${p.name}'s photo", background: Colors.transparent, border: false, onTap: () => Navigator.pushNamed(context, Routes.studio, arguments: p.id)),
+      bottom: bottom,
+      children: _fields(),
+    );
+    if (!_onboarding) return page;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
-      child: Scaffold(
-        backgroundColor: c.ground,
-        body: ListView(
-          padding: EdgeInsets.fromLTRB(24, MediaQuery.paddingOf(context).top + 12, 24, 130),
-          children: [
-            OnboardingBar(step: 2, onBack: _back),
-            const SizedBox(height: 22),
-            PPEnter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Who are we caring for?', style: PPText.largeTitle.copyWith(color: c.ink)),
-                  const SizedBox(height: 8),
-                  Text("The AI uses this to tailor advice to your pet's age, size and breed.", style: PPText.body.copyWith(color: c.ink2)),
-                ],
-              ),
-            ),
-            for (var i = 0; i < fields.length; i++) ...[const SizedBox(height: 20), PPEnter(index: (i + 1).clamp(0, 6), child: fields[i])],
-          ],
-        ),
-        bottomNavigationBar: PPBottomBar(child: bottom),
-      ),
+      child: page,
     );
   }
 }

@@ -4,12 +4,11 @@ import '../../core/format.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
-import '../../data/repo.dart';
-import 'money_store.dart';
 import 'widgets/money_widgets.dart';
 
-/// Money tab, made simple: what you spent this month (in words), big buttons to add spending
-/// (tap a type, type the amount), this month by type, recent spending and emergency savings.
+/// Money tab (design 23): pet filter, the dark "spent so far" card with a colour bar per category
+/// and the budget, "Add spending" tiles, the yolk "Explain a bill" card, recent spending and
+/// emergency savings.
 class MoneyTab extends StatefulWidget {
   const MoneyTab({super.key});
   @override
@@ -19,53 +18,6 @@ class MoneyTab extends StatefulWidget {
 class _MoneyTabState extends State<MoneyTab> {
   String? _petId; // null = all pets
   bool _showAll = false;
-
-  /// Tap a type, type the amount, done. "More options" opens the full form (date, note, receipt).
-  Future<void> _quickAdd(BuildContext context, String cat) async {
-    final app = context.appRead;
-    final pets = app.pets.pets;
-    if (pets.isEmpty) return toastPP(context, 'Add a pet first');
-    final amount = TextEditingController(), what = TextEditingController();
-    var petId = _petId ?? app.pets.active?.id ?? pets.first.id;
-    final r = await showPPSheet<String>(context, title: expCatLabel(cat), builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
-          final c = ctx.pp;
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            PPField(label: 'How much?', controller: amount, hint: '0.00', suffix: app.currency, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true)),
-            const SizedBox(height: 12),
-            PPField(label: 'What was it? (optional)', controller: what, hint: cat == 'food' ? 'e.g. Dry food bag' : 'e.g. ${expCatLabel(cat)}'),
-            if (pets.length > 1) ...[
-              const SizedBox(height: 12),
-              Text('For', style: PPText.label.copyWith(color: c.ink)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final p in pets) PPChip(p.name, expand: false, selected: petId == p.id, onTap: () => set(() => petId = p.id)),
-              ]),
-            ],
-            const SizedBox(height: 16),
-            PPButton('Save', onTap: () => Navigator.pop(ctx, 'save')),
-            const SizedBox(height: 4),
-            Center(
-              child: PPTap(
-                onTap: () => Navigator.pop(ctx, 'more'),
-                semanticLabel: 'More options',
-                child: Padding(padding: const EdgeInsets.all(10), child: Text('More options (date, note, receipt)', style: PPText.label.copyWith(color: c.ink2, decoration: TextDecoration.underline, decorationColor: c.line))),
-              ),
-            ),
-          ]);
-        }));
-    final (a, w) = (amount.text, what.text.trim());
-    disposeAfterSheet([amount, what]);
-    if (!context.mounted || r == null) return;
-    if (r == 'more') {
-      Navigator.pushNamed(context, Routes.expense, arguments: 'new:$cat');
-      return;
-    }
-    final v = parseAmount(a);
-    if (v == null || v <= 0) return toastPP(context, 'Enter how much you spent');
-    app.money.saveExpense(Expense(id: newId('e'), petId: petId, label: w.isEmpty ? expCatLabel(cat) : w, amount: v, category: cat, date: DateTime.now()));
-    toastPP(context, 'Saved: ${Fmt.money(v, app.currency)} for ${expCatLabel(cat).toLowerCase()}');
-  }
-
 
   @override
   Widget build(BuildContext context) {
@@ -78,21 +30,16 @@ class _MoneyTabState extends State<MoneyTab> {
     final pets = app.pets.pets;
     if (_petId != null && app.pets.byId(_petId) == null) _petId = null;
     final petId = _petId;
-    final now = DateTime.now();
 
-    final spent = m.spentThisMonth(petId: petId);
-    final budget = m.monthlyBudget;
-    final lastMonth = m.lastMonths(2, petId: petId).first.$2;
-    final cats = (m.byCategoryThisMonth(petId: petId).entries.where((e) => e.value > 0).map((e) => (e.key, e.value)).toList()..sort((a, b) => b.$2.compareTo(a.$2)));
     final recent = m.expensesFor(petId: petId);
-    final petName = petId == null ? null : app.pets.byId(petId)?.name;
-
     void push(String route, [Object? args]) => Navigator.pushNamed(context, route, arguments: args);
 
     var i = 0;
     return PPTabPage(
       title: 'Money',
-      actions: [PPIconButton(PPIcons.plus, label: 'Add expense', background: c.ink, color: c.onInk, onTap: () => push(Routes.expense))],
+      gap: 0,
+      titleWidget: SizedBox(height: 64, child: Align(alignment: Alignment.centerLeft, child: Text('Money', style: PPText.d1.copyWith(color: c.ink)))),
+      actions: [PPIconButton(PPIcons.plus, label: 'Add expense', iconSize: 22, background: c.btn, color: c.btnFg, border: false, onTap: () => push(Routes.expense))],
       children: [
         if (pets.length > 1)
           PPSegmented<String?>(
@@ -100,179 +47,195 @@ class _MoneyTabState extends State<MoneyTab> {
             value: petId,
             onChanged: (v) => setState(() => _petId = v),
           ),
+        const SizedBox(height: 12),
 
-        // ------------------------------------------------ this month, in plain words
-        PPEnter(
-          index: i++,
-          child: PPCard(
-            radius: 24,
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('${Fmt.monthName(now.month)}${petName == null ? '' : ' · $petName'}', style: PPText.text(14, weight: 700, color: c.muted)),
-              const SizedBox(height: 2),
-              Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: 'You spent ', style: PPText.text(20, weight: 700, color: c.ink)),
-                  TextSpan(text: money(spent), style: PPText.number(26, color: c.ink)),
-                ]),
-              ),
-              if (budget != null) ...[
-                const SizedBox(height: 10),
-                PPProgressBar(value: budget <= 0 ? 0 : (spent / budget).clamp(0, 1).toDouble(), color: spent <= budget ? c.leaf : c.red, height: 10),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: Text(
-                      spent <= budget ? '${money(budget - spent, whole: true)} left this month' : '${money(spent - budget, whole: true)} over your budget',
-                      style: PPText.text(15, weight: 800, color: spent <= budget ? c.leaf : c.redText),
-                    ),
-                  ),
-                  PPTap(
-                    onTap: () => push(Routes.budget),
-                    semanticLabel: 'Change budget',
-                    minSize: 32,
-                    child: Text('Budget ${money(budget, whole: true)}', style: PPText.text(14, weight: 700, color: c.ink2).copyWith(decoration: TextDecoration.underline, decorationColor: c.line)),
-                  ),
-                ]),
-              ] else ...[
-                const SizedBox(height: 10),
-                PPButton('Set a monthly budget', kind: PPButtonKind.outline, height: 44, onTap: () => push(Routes.budget)),
-              ],
-              if (lastMonth > 0) ...[
-                const SizedBox(height: 8),
-                Text('Last month: ${money(lastMonth, whole: true)}', style: PPText.caption.copyWith(color: c.muted)),
-              ],
-            ]),
-          ),
+        // ------------------------------------------------ spent so far (dark card)
+        PPEnter(index: i++, child: _SpendCard(petId: petId, onBudget: () => push(Routes.budget))),
+
+        // ------------------------------------------------ add spending
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 26, 2, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Add spending', style: PPText.h3.copyWith(color: c.ink)),
+            const SizedBox(height: 4),
+            Text('Tap what you paid for.', style: PPText.xs.copyWith(color: c.muted)),
+          ]),
         ),
-
-        // ------------------------------------------------ add spending: tap a category, type the amount
         PPEnter(
           index: i++,
-          child: PPCard(
-            radius: 24,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Add spending', style: PPText.section.copyWith(color: c.ink)),
-              Text('Tap what you paid for.', style: PPText.caption.copyWith(color: c.muted)),
-              const SizedBox(height: 12),
-              LayoutBuilder(builder: (context, box) {
-                final w = (box.maxWidth - 2 * 8) / 3;
-                return Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final k in const ['food', 'vet', 'meds', 'grooming', 'insurance', 'other'])
-                    SizedBox(
-                      width: w,
-                      child: PPTap(
-                        onTap: () => _quickAdd(context, k),
-                        semanticLabel: 'Add ${expCatLabel(k)}',
-                        child: Builder(builder: (context) {
-                          final (_, bg, fg) = catColors(context, k);
-                          return Container(
-                            height: 78,
-                            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
-                            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                              PPIcon(catIcon(k), size: 26, color: fg),
-                              const SizedBox(height: 6),
-                              Text(expCatLabel(k), style: PPText.text(14, weight: 800, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-                            ]),
-                          );
-                        }),
-                      ),
-                    ),
-                ]);
-              }),
-            ]),
-          ),
+          child: LayoutBuilder(builder: (context, box) {
+            final w = (box.maxWidth - 2 * 8) / 3;
+            return Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final k in orderedCats())
+                SizedBox(
+                  width: w,
+                  child: PPCard(
+                    radius: 18,
+                    padding: const EdgeInsets.all(12),
+                    onTap: () => push(Routes.expense, 'new:$k'),
+                    semanticLabel: 'Add ${expCatLabel(k)}',
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      SizedBox(height: 34, child: Align(alignment: Alignment.centerLeft, child: PPIcon(catIcon(k), size: 22, color: catColor(context, k)))),
+                      const SizedBox(height: 14),
+                      Text(expCatLabel(k), style: PPText.text(13.5, weight: 700, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ]),
+                  ),
+                ),
+            ]);
+          }),
         ),
 
         // ------------------------------------------------ explain a bill
+        const SizedBox(height: 10),
         PPEnter(
           index: i++,
           child: PPCard(
+            color: PPColors.yolk,
             radius: 24,
+            padding: const EdgeInsets.all(18),
             onTap: () => push(Routes.bill),
             semanticLabel: 'Explain a bill',
-            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-            child: Row(children: [
-              PPIconBox(PPIcons.receipt, background: c.tanSoft, color: c.tanText, size: 46, iconSize: 22),
-              const SizedBox(width: 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('Explain a bill', style: PPText.text(16, weight: 800, color: c.ink)),
-                  const SizedBox(height: 2),
-                  Text('Photo or PDF of a bill, explained line by line in plain words.', style: PPText.caption.copyWith(color: c.muted)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Confused by a pet bill?', style: PPText.h3.copyWith(color: PPColors.onYolk)),
+                  const SizedBox(height: 6),
+                  Text("Snap it and we'll explain every line in plain words, and what to ask about.", style: PPText.sm.copyWith(color: const Color(0xFF4A4036))),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Text('Explain a bill', style: PPText.text(14, weight: 700, color: PPColors.onYolk)),
+                    const SizedBox(width: 6),
+                    const PPIcon(PPIcons.arrow, size: 18, color: PPColors.onYolk),
+                  ]),
                 ]),
               ),
-              PPIcon(PPIcons.chev, size: 18, color: c.muted),
+              const SizedBox(width: 12),
+              const SizedBox(width: 74, height: 92, child: CustomPaint(painter: _MiniReceiptPainter())),
             ]),
           ),
         ),
-
-        // ------------------------------------------------ where it went (this month)
-        if (cats.isNotEmpty)
-          PPEnter(
-            index: i++,
-            child: PPCard(
-              radius: 24,
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('This month by type', style: PPText.section.copyWith(color: c.ink)),
-                const SizedBox(height: 6),
-                for (final (k, v) in cats)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(children: [
-                      CatBox(k, size: 34),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          Row(children: [
-                            Expanded(child: Text(expCatLabel(k), style: PPText.text(15, weight: 700, color: c.ink))),
-                            Text(money(v), style: PPText.text(15, weight: 800, color: c.ink)),
-                          ]),
-                          const SizedBox(height: 4),
-                          PPProgressBar(value: spent <= 0 ? 0 : v / spent, color: catColors(context, k).$1, height: 6),
-                        ]),
-                      ),
-                    ]),
-                  ),
-              ]),
-            ),
-          ),
 
         // ------------------------------------------------ recent
+        Padding(
+          padding: const EdgeInsets.fromLTRB(0, 26, 0, 12),
+          child: PPSectionHeader('Recent', action: recent.length > 3 ? (_showAll ? 'Show less' : 'See all') : null, onAction: () => setState(() => _showAll = !_showAll)),
+        ),
         PPEnter(
           index: i++,
-          child: PPCard(
-            radius: 24,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              PPSectionHeader('Recent', action: recent.length > 5 ? (_showAll ? 'Show less' : 'See all') : null, onAction: () => setState(() => _showAll = !_showAll)),
-              const SizedBox(height: 4),
-              if (recent.isEmpty) const PPEmpty('Nothing yet. Tap a type above to add what you spent.'),
-              for (var k = 0; k < recent.length && (_showAll || k < 5); k++)
-                PPListRow(
-                  divider: k > 0,
-                  leading: CatBox(recent[k].category),
-                  title: recent[k].label,
-                  subtitle: [
-                    expCatLabel(recent[k].category),
-                    if (petId == null && pets.length > 1) app.pets.byId(recent[k].petId)?.name ?? '',
-                    Fmt.date(recent[k].date),
-                  ].where((s) => s.isNotEmpty).join(' · '),
-                  trailing: Text(money(recent[k].amount), style: PPText.text(16, weight: 800, color: c.ink)),
-                  onTap: () => push(Routes.expense, recent[k].id),
-                ),
-            ]),
-          ),
+          child: recent.isEmpty
+              ? PPCard(child: PPEmpty('Nothing yet. Tap what you paid for above to add it.'))
+              : PPGroup(children: [
+                  for (var k = 0; k < recent.length && (_showAll || k < 3); k++)
+                    PPListRow(
+                      leading: CatIcon(recent[k].category),
+                      title: recent[k].label,
+                      subtitle: [
+                        expCatLabel(recent[k].category),
+                        if (petId == null && pets.length > 1) app.pets.byId(recent[k].petId)?.name ?? '',
+                        moneyDate(recent[k].date),
+                      ].where((s) => s.isNotEmpty).join(' · '),
+                      trailing: Text(money(recent[k].amount), style: PPText.number(16, color: c.ink)),
+                      onTap: () => push(Routes.expense, recent[k].id),
+                    ),
+                ]),
         ),
 
-        // ------------------------------------------------ emergency fund
+        // ------------------------------------------------ emergency savings
+        const SizedBox(height: 10),
         PPEnter(index: i++, child: _FundCard(onOpen: () => push(Routes.fund))),
       ],
     );
   }
 }
+
+/// "December · spent so far", the big total, a colour bar per category and what is left.
+class _SpendCard extends StatelessWidget {
+  const _SpendCard({required this.petId, required this.onBudget});
+  final String? petId;
+  final VoidCallback onBudget;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final m = app.money;
+    final c = context.pp;
+    final cur = app.currency;
+    String money(num v, {bool whole = false}) => Fmt.money(v, cur, whole: whole);
+    final now = DateTime.now();
+    final spent = m.spentThisMonth(petId: petId);
+    final budget = m.monthlyBudget;
+    final last = m.lastMonths(2, petId: petId).first;
+    final byCat = m.byCategoryThisMonth(petId: petId);
+    final cats = [for (final k in orderedCats()) if ((byCat[k] ?? 0) > 0) (k, byCat[k]!)];
+    // the bar is the budget (or the total when there is no budget or it is over)
+    final scale = (budget != null && budget >= spent && budget > 0) ? budget : (spent > 0 ? spent : 1);
+    final petName = petId == null ? null : app.pets.byId(petId)?.name;
+
+    // light: ink card; dark: raised surface with a hairline (design `.card.t-ink`)
+    final bg = c.isDark ? c.soft : c.btn;
+    final fg = c.isDark ? c.ink : c.btnFg;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(28), border: c.isDark ? Border.all(color: c.line2) : null),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Text('${_fullMonth(now.month)}${petName == null ? '' : ' · $petName'} · spent so far',
+                style: PPText.xs.copyWith(color: fg.withValues(alpha: .7)), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          PPTap(
+            onTap: onBudget,
+            semanticLabel: budget == null ? 'Set a budget' : 'Change budget',
+            minSize: 32,
+            child: Align(widthFactor: 1, heightFactor: 1, alignment: Alignment.centerRight, child: Text(budget == null ? 'Set a budget' : 'Budget ${money(budget, whole: true)}',
+                style: PPText.xs.copyWith(color: fg.withValues(alpha: .9), decoration: TextDecoration.underline, decorationColor: fg.withValues(alpha: .9)))),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: BigMoney(money(spent), color: fg, size: 58)),
+        const SizedBox(height: 18),
+        Semantics(
+          label: cats.map((e) => '${expCatLabel(e.$1)} ${money(e.$2)}').join(', '),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: Container(
+              height: 10,
+              color: Colors.white.withValues(alpha: .12),
+              child: Row(children: [
+                for (var k = 0; k < cats.length; k++) ...[
+                  if (k > 0) const SizedBox(width: 2),
+                  Flexible(flex: (cats[k].$2 / scale * 1000).round().clamp(1, 1000), child: Container(color: catBarColor(cats[k].$1))),
+                ],
+                if (spent < scale) ...[
+                  if (cats.isNotEmpty) const SizedBox(width: 2),
+                  Flexible(flex: ((scale - spent) / scale * 1000).round().clamp(1, 1000), child: const SizedBox.shrink()),
+                ],
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: budget == null
+                ? Text('No budget set', style: PPText.text(13, color: fg.withValues(alpha: .7)))
+                : Text.rich(TextSpan(children: [
+                    TextSpan(
+                      text: spent <= budget ? '${money(budget - spent)} left' : '${money(spent - budget)} over',
+                      style: PPText.text(13, weight: 700, color: spent <= budget ? PPColors.yolk : const Color(0xFFF08A6C)),
+                    ),
+                    TextSpan(text: spent <= budget ? ' this month' : ' your budget', style: PPText.text(13, color: fg)),
+                  ])),
+          ),
+          Text('${Fmt.monthName(last.$1.month)}: ${money(last.$2)}', style: PPText.text(13, color: fg.withValues(alpha: .6))),
+        ]),
+      ]),
+    );
+  }
+}
+
+String _fullMonth(int m) => const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1];
 
 class _FundCard extends StatelessWidget {
   const _FundCard({required this.onOpen});
@@ -284,45 +247,76 @@ class _FundCard extends StatelessWidget {
     final c = context.pp;
     final cur = app.currency;
     final goal = m.fundGoal;
-    final pct = (m.fundProgress * 100).round();
     return PPCard(
-      radius: 24,
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
       onTap: onOpen,
       semanticLabel: 'Emergency savings',
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          PPIconBox(PPIcons.shield, background: c.leafSoft, color: c.leaf, size: 44, radius: 14),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Emergency savings', style: PPText.text(17, weight: 800, color: c.ink)),
-              Text(
-                'What you put aside for surprise costs${m.fundWeekly != null ? ' · ${Fmt.money(m.fundWeekly!, cur, whole: true)} every Friday' : ''}',
-                style: PPText.caption.copyWith(color: c.muted),
-              ),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 12),
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Expanded(child: Text(Fmt.money(m.fundBalance, cur, whole: true), style: PPText.number(26, color: c.ink))),
-          Text(goal == null ? 'No goal yet' : 'Goal ${Fmt.money(goal, cur, whole: true)} · $pct%', style: PPText.text(14, weight: 600, color: c.muted)),
-        ]),
-        const SizedBox(height: 10),
-        PPProgressBar(value: m.fundProgress, color: c.leaf, height: 12),
-        const SizedBox(height: 12),
-        PPTap(
-          onTap: onOpen,
-          semanticLabel: 'Update savings',
-          child: Container(
-            height: 46,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: c.leafSoft, borderRadius: BorderRadius.circular(14)),
-            child: Text('Update savings', style: PPText.text(15, weight: 800, color: c.ink)),
-          ),
+      child: Row(children: [
+        SizedBox(width: 30, child: Align(alignment: Alignment.centerLeft, child: PPIcon(PPIcons.jar, size: 24, color: c.moss))),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Emergency savings', style: PPText.h4.copyWith(color: c.ink)),
+            const SizedBox(height: 8),
+            PPProgressBar(value: m.fundProgress, color: c.moss, height: 5),
+            const SizedBox(height: 6),
+            Text(
+              goal == null ? '${Fmt.money(m.fundBalance, cur, whole: true)} put aside · no goal yet' : '${Fmt.money(m.fundBalance, cur, whole: true)} of ${Fmt.money(goal, cur, whole: true)} goal',
+              style: PPText.xs.copyWith(color: c.muted),
+            ),
+          ]),
         ),
+        const SizedBox(width: 12),
+        PPIcon(PPIcons.chev, size: 18, color: c.ink),
       ]),
     );
   }
+}
+
+/// The little receipt drawn on the yolk card (always on yolk, so fixed colours).
+class _MiniReceiptPainter extends CustomPainter {
+  const _MiniReceiptPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 74, size.height / 92);
+    const ink = Color(0xFF1F1B16);
+    final paper = Path()
+      ..moveTo(6, 4)
+      ..lineTo(68, 4)
+      ..lineTo(68, 88);
+    const teeth = [60.3, 52.5, 44.8, 37.0, 29.3, 21.5, 13.8, 6.0];
+    var up = true;
+    for (final x in teeth) {
+      paper.lineTo(x, up ? 83 : 88);
+      up = !up;
+    }
+    paper
+      ..lineTo(6, 83)
+      ..close();
+    canvas.drawPath(paper, Paint()..color = const Color(0xFFFBF8F3));
+    canvas.drawPath(
+        paper,
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeJoin = StrokeJoin.round);
+    final line = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3
+      ..color = ink.withValues(alpha: .25);
+    for (final (y, w) in [(20.0, 30.0), (32.0, 42.0), (44.0, 26.0), (56.0, 36.0)]) {
+      canvas.drawLine(Offset(16, y), Offset(16 + w, y), line);
+    }
+    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(12, 38, 50, 12), const Radius.circular(4)), Paint()..color = ink.withValues(alpha: .9));
+    canvas.drawLine(const Offset(18, 44), const Offset(42, 44), line..color = PPColors.yolk);
+    final total = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3.5
+      ..color = ink;
+    canvas.drawLine(const Offset(16, 70), const Offset(36, 70), total);
+    canvas.drawLine(const Offset(46, 70), const Offset(58, 70), total);
+  }
+
+  @override
+  bool shouldRepaint(_MiniReceiptPainter old) => false;
 }

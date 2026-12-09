@@ -92,80 +92,116 @@ class _MedicineScreenState extends State<MedicineScreen> {
   Widget build(BuildContext context) {
     final c = context.pp;
     final pet = healthPet(context);
+    final ex = _existing;
+    final every = switch (_freq) { 'weekly' => 'Every week', 'monthly' => 'Every month', _ => 'Every day' };
+    String? left;
+    if (ex != null) {
+      final parts = <String>[];
+      if (ex.supply != null) {
+        parts.add('${ex.supply} ${ex.supply == 1 ? 'tablet' : 'tablets'} left');
+        final perDay = ex.frequency == 'daily' ? ex.times.length : 0;
+        if (perDay > 0 && ex.supply! > 0) parts.add('runs out around ${Fmt.date(DateTime.now().add(Duration(days: ex.supply! ~/ perDay)))}');
+      } else {
+        parts.add(ex.scheduleLabel);
+        if (ex.end != null) parts.add('until ${Fmt.date(ex.end!)}');
+      }
+      left = parts.join(' · ');
+    }
     return PPSubPage(
-      title: _existing == null ? 'Add medicine' : 'Edit medicine',
+      title: ex == null ? 'Add medicine' : 'Edit medicine',
       subtitle: pet == null ? null : 'For ${pet.name}',
-      bottom: PPButton(_existing == null ? 'Add medicine' : 'Save', onTap: _save),
+      gap: 0,
+      bottom: PPButton(ex == null ? 'Add medicine' : 'Save', onTap: _save),
       children: [
-        PPField(label: 'Medicine name', controller: _name, hint: 'e.g. Flea tablet', autofocus: _existing == null, textInputAction: TextInputAction.next),
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('How often', style: PPText.label.copyWith(color: c.ink)),
-          const SizedBox(height: 8),
-          PPSegmented<String>(
-            fontSize: 14,
-            options: const [('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly'), ('asNeeded', 'If needed')],
-            value: _freq,
-            onChanged: (v) => setState(() => _freq = v),
-          ),
-        ]),
-        if (_freq != 'asNeeded')
+        if (ex != null)
           PPCard(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (var i = 0; i < (_freq == 'daily' ? _times.length : 1); i++)
-                PPListRow(
-                  divider: i > 0,
-                  leading: PPIconBox(PPIcons.clock, background: c.soft, color: c.ink),
-                  title: _freq == 'daily' && _times.length > 1 ? 'Time ${i + 1}' : 'Time',
-                  subtitle: fmtHm(_times[i]),
-                  onTap: () async {
-                    final t = await pickTime(context, _times[i]);
-                    if (t != null) setState(() => _times[i] = t);
-                  },
-                  trailing: _freq == 'daily' && _times.length > 1
-                      ? PPIconButton(PPIcons.close, label: 'Remove time', size: 36, iconSize: 14, background: c.soft, onTap: () => setState(() => _times.removeAt(i)))
-                      : PPIcon(PPIcons.edit, size: 18, color: c.muted),
-                ),
-              if (_freq == 'daily' && _times.length < 4)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Align(alignment: Alignment.centerLeft, child: PPPillButton('Add a time', icon: PPIcons.plus, onTap: () => setState(() => _times.add(_times.length == 1 ? '20:00' : '14:00')))),
-                ),
+            color: c.clayT,
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              PPIconBox(PPIcons.pill, background: Colors.transparent, color: c.clay),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(ex.name, style: PPText.h4.copyWith(color: c.ink)),
+                  const SizedBox(height: 4),
+                  Text(left!, style: PPText.xs.copyWith(color: c.ink2)),
+                ]),
+              ),
             ]),
           ),
-        PPSwitchRow(label: 'Give with food', value: _withFood, onChanged: (v) => setState(() => _withFood = v)),
-        PPCard(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: Column(children: [
-            PPListRow(
-              divider: false,
-              leading: PPIconBox(PPIcons.calendar, background: c.soft, color: c.ink),
-              title: 'Start',
-              subtitle: Fmt.date(_start, withYear: true),
-              chevron: true,
-              onTap: () async {
-                final d = await pickDate(context, _start);
-                if (d != null) setState(() => _start = d);
-              },
-            ),
-            PPListRow(
-              leading: PPIconBox(PPIcons.calendar, background: c.soft, color: c.ink),
-              title: 'End',
-              subtitle: _end == null ? 'Ongoing' : Fmt.date(_end!, withYear: true),
-              onTap: () async {
-                final d = await pickDate(context, _end ?? _start.add(const Duration(days: 14)), first: _start);
-                if (d != null) setState(() => _end = d);
-              },
-              trailing: _end == null
-                  ? PPIcon(PPIcons.chev, size: 18, color: c.muted)
-                  : PPIconButton(PPIcons.close, label: 'No end date', size: 36, iconSize: 14, background: c.soft, onTap: () => setState(() => _end = null)),
-            ),
-          ]),
+        const FieldLabel('Medicine name'),
+        PPField(controller: _name, hint: 'e.g. Flea tablet', autofocus: ex == null, textInputAction: TextInputAction.next),
+        const FieldLabel('How often'),
+        PPSegmented<String>(
+          options: const [('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly'), ('asNeeded', 'If needed')],
+          value: _freq,
+          onChanged: (v) => setState(() => _freq = v),
         ),
-        PPField(label: 'Tablets or doses left (optional)', controller: _supply, hint: 'e.g. 30', keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly]),
-        PPField(label: 'Notes (optional)', controller: _notes, hint: 'e.g. Hide it in a treat', maxLines: 2),
-        Text('Follow the label for how much to give.', style: PPText.caption.copyWith(color: c.muted)),
-        if (_existing != null) PPButton('Delete medicine', kind: PPButtonKind.danger, onTap: _delete),
+        if (_freq != 'asNeeded') ...[
+          const Gap(10),
+          PPGroup(children: [
+            for (var i = 0; i < (_freq == 'daily' ? _times.length : 1); i++)
+              HealthRow(
+                icon: PPIcons.clock,
+                title: fmtHm(_times[i]),
+                subtitle: every,
+                onTap: () async {
+                  final t = await pickTime(context, _times[i]);
+                  if (t != null) setState(() => _times[i] = t);
+                },
+                trailing: _freq == 'daily' && _times.length > 1
+                    ? PPIconButton(PPIcons.x, label: 'Remove time', size: 30, iconSize: 14, onTap: () => setState(() => _times.removeAt(i)))
+                    : PPIcon(PPIcons.edit, size: 18, color: c.muted),
+              ),
+            if (_freq == 'daily' && _times.length < 4)
+              PPTap(
+                onTap: () => setState(() => _times.add(_times.length == 1 ? '20:00' : '14:00')),
+                semanticLabel: 'Add another time',
+                child: SizedBox(
+                  height: 60,
+                  child: Row(children: [
+                    PPIcon(PPIcons.plus, size: 18, color: c.ink2),
+                    const SizedBox(width: 8),
+                    Text('Add another time', style: PPText.text(14, weight: 600, color: c.ink2)),
+                  ]),
+                ),
+              ),
+          ]),
+        ],
+        const Gap(10),
+        ToggleCard(title: 'Give with food', subtitle: 'Shown with the schedule on the Health tab', value: _withFood, onChanged: (v) => setState(() => _withFood = v)),
+        const Gap(10),
+        PPGroup(children: [
+          HealthRow(
+            icon: PPIcons.cal,
+            title: 'Start',
+            subtitle: Fmt.date(_start, withYear: true),
+            chevron: true,
+            onTap: () async {
+              final d = await pickDate(context, _start);
+              if (d != null) setState(() => _start = d);
+            },
+          ),
+          HealthRow(
+            icon: PPIcons.cal,
+            title: 'End',
+            subtitle: _end == null ? 'Ongoing' : Fmt.date(_end!, withYear: true),
+            chevron: _end == null,
+            onTap: () async {
+              final d = await pickDate(context, _end ?? _start.add(const Duration(days: 14)), first: _start);
+              if (d != null) setState(() => _end = d);
+            },
+            trailing: _end == null ? null : PPIconButton(PPIcons.x, label: 'No end date', size: 30, iconSize: 14, onTap: () => setState(() => _end = null)),
+          ),
+        ]),
+        const FieldLabel('Tablets or doses left', optional: 'Optional'),
+        PPField(controller: _supply, hint: 'e.g. 30', suffix: 'tablets', keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly]),
+        const FieldLabel('Notes', optional: 'Optional'),
+        PPField(controller: _notes, hint: 'e.g. Prescribed by Dr. Patel for itchy skin', maxLines: 4),
+        if (ex != null) ...[
+          const Gap(16),
+          PPButton('Delete medicine', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: _delete),
+        ],
       ],
     );
   }

@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../account_local.dart';
-import '../widgets/account_widgets.dart';
+import '../../../core/avatar/sample_photos.dart';
+import 'settings_screen.dart';
 
 /// Family and helpers: the people who care for the pets using this phone (partner, kids, a pet sitter).
 /// There is no server, so nobody is invited by email; each check-in records who logged it.
@@ -34,6 +35,19 @@ class FamilyScreen extends StatelessWidget {
     toastPP(context, '$n added');
   }
 
+  /// Check-ins and one-tap care logs this person saved this month, across all pets.
+  static int _logsThisMonth(AppServices app, String first) {
+    final now = DateTime.now();
+    var n = 0;
+    for (final p in app.pets.pets) {
+      n += app.health.logs(p.id).where((l) => l.by == first && l.date.year == now.year && l.date.month == now.month).length;
+      for (var d = 1; d <= now.day; d++) {
+        n += app.health.eventsOn(p.id, DateTime(now.year, now.month, d)).where((e) => e.by == first).length;
+      }
+    }
+    return n;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
@@ -44,30 +58,40 @@ class FamilyScreen extends StatelessWidget {
       listenable: local,
       builder: (context, _) => PPSubPage(
         title: 'Family and helpers',
+        gap: 0,
         children: [
           PPEnter(
-            child: Text('Add the people who help care for your pets on this phone. When someone does a daily check-in, they pick their name, so you can see who logged what.',
-                style: PPText.body.copyWith(color: c.ink2)),
+            child: Text('Add the people who help care for your pets on this phone. When someone does a check-in, they pick their name, so you can see who logged what.',
+                style: PPText.p.copyWith(color: c.ink2)),
           ),
+          const SizedBox(height: 16),
           PPEnter(
             index: 1,
-            child: RowsCard(children: [
-              PPListRow(divider: false, leading: LetterAvatar(a.initial), title: '${a.name.isEmpty ? 'You' : a.name} (you)', trailing: PPBadge.ok(context, 'Owner')),
+            child: PPGroup(children: [
+              PPListRow(
+                leading: PersonPic(name: a.name.isEmpty ? a.initial : a.name, size: 40),
+                title: '${a.name.isEmpty ? 'You' : a.firstName} (you)',
+                subtitle: 'Owner',
+                trailing: PPBadge.ink(context, 'Owner'),
+              ),
               for (final m in local.family)
-                PPListRow(
-                  leading: LetterAvatar(m.name, background: c.leafSoft, color: c.leaf),
-                  title: m.name,
-                  subtitle: 'Helps with check-ins and care',
-                  trailing: PPIconButton(PPIcons.trash, label: 'Remove ${m.name}', background: Colors.transparent, color: c.muted, onTap: () async {
-                    if (await confirmPP(context, title: 'Remove ${m.name}?', message: 'Their past check-ins stay in the history.', confirm: 'Remove')) local.removeMember(m.id);
-                  }),
-                ),
-              const SizedBox(height: 8),
-              PPButton('Add a person', kind: PPButtonKind.secondary, icon: PPIcons.plus, height: 48, onTap: () => _add(context, local)),
-              const SizedBox(height: 10),
+                () {
+                  final n = _logsThisMonth(app, m.name.trim().split(' ').first);
+                  return PPListRow(
+                    leading: PersonPic(name: m.name, size: 40),
+                    title: m.name,
+                    subtitle: 'Check-ins and care · $n ${n == 1 ? 'log' : 'logs'} this month',
+                    trailing: PPIconButton(PPIcons.trash, label: 'Remove ${m.name}', background: Colors.transparent, color: c.muted, iconSize: 18, size: 32, onTap: () async {
+                      if (await confirmPP(context, title: 'Remove ${m.name}?', message: 'Their past check-ins stay in the history.', confirm: 'Remove')) local.removeMember(m.id);
+                    }),
+                  );
+                }(),
             ]),
           ),
-          const FootNote('Everything stays on this phone. Nothing is sent to anyone.'),
+          const SizedBox(height: 10),
+          DashedAddButton(label: 'Add a person', onTap: () => _add(context, local)),
+          const SizedBox(height: 16),
+          Text('Everything stays on this phone. Nothing is sent to anyone.', style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center),
         ],
       ),
     );

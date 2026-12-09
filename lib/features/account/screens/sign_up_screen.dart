@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/routes.dart';
@@ -24,6 +25,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
   String _errorField = ''; // 'email' | 'password' | 'confirm'
   bool _busy = false, _show = false;
   String _region = guessRegion(); // currency, units and the right helplines in SOS
+  late final _logInTap = TapGestureRecognizer()..onTap = () => Navigator.maybePop(context);
+  late final _termsTap = TapGestureRecognizer()..onTap = () => Navigator.pushNamed(context, Routes.legal, arguments: 'terms');
 
   @override
   void dispose() {
@@ -31,6 +34,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
     _email.dispose();
     _password.dispose();
     _confirm.dispose();
+    _logInTap.dispose();
+    _termsTap.dispose();
     super.dispose();
   }
 
@@ -78,199 +83,118 @@ class _SignUpScreenState extends State<SignUpScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final top = MediaQuery.paddingOf(context).top;
+    final noteStyle = PPText.xs.copyWith(color: c.muted);
     return Scaffold(
       backgroundColor: c.ground,
-      body: AutofillGroup(
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(24, top + 12, 24, 24),
-          children: [
-            const OnboardingBar(step: 1),
-            const SizedBox(height: 22),
-            PPEnter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          // nav bar: back · step dots (design `nb` with `.dots` on the right)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+            child: SizedBox(
+              height: 52,
+              child: Row(children: [
+                PPIconButton(PPIcons.back, label: 'Back', onTap: () => Navigator.of(context).maybePop()),
+                const Spacer(),
+                const Padding(padding: EdgeInsets.only(right: 10), child: PPStepDots(step: 1)),
+              ]),
+            ),
+          ),
+          Expanded(
+            child: AutofillGroup(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(20, 2, 20, 40 + MediaQuery.paddingOf(context).bottom),
                 children: [
-                  Text(
-                    'Create your account',
-                    style: PPText.largeTitle.copyWith(color: c.ink),
+                  PPEnter(child: Text('Create your account', style: PPText.d2.copyWith(color: c.ink))),
+                  const SizedBox(height: 6),
+                  PPEnter(child: Text("Save your pet's health history on this phone.", style: PPText.p.copyWith(color: c.ink2))),
+                  const SizedBox(height: 18),
+                  PPEnter(
+                    index: 1,
+                    child: PPField(
+                      label: 'Your name',
+                      controller: _name,
+                      hint: 'e.g. Sara',
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    "Save your pet's health history on this phone.",
-                    style: PPText.body.copyWith(color: c.ink2),
+                  const SizedBox(height: 18),
+                  PPEnter(
+                    index: 1,
+                    child: PPField(
+                      label: 'Email',
+                      controller: _email,
+                      hint: 'you@example.com',
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      helper: _errorField == 'email' ? _error : null,
+                      error: _errorField == 'email',
+                    ),
                   ),
+                  const SizedBox(height: 18),
+                  PPEnter(
+                    index: 2,
+                    child: PPField(
+                      label: 'Password',
+                      controller: _password,
+                      hint: 'At least 8 characters',
+                      obscure: !_show,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.newPassword],
+                      trailing: ShowPasswordButton(shown: _show, onTap: () => setState(() => _show = !_show)),
+                      helper: _errorField == 'password' ? _error : null,
+                      error: _errorField == 'password',
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  PPEnter(
+                    index: 2,
+                    child: PPField(
+                      label: 'Confirm password',
+                      controller: _confirm,
+                      hint: 'Type it again',
+                      obscure: !_show,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _continue(),
+                      autofillHints: const [AutofillHints.newPassword],
+                      helper: _errorField == 'confirm' ? _error : null,
+                      error: _errorField == 'confirm',
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  PPEnter(index: 3, child: _CountryField(code: _region, onChanged: (v) => setState(() => _region = v))),
                 ],
               ),
             ),
-            const SizedBox(height: 26),
-            PPEnter(
-              index: 1,
-              child: PPField(
-                label: 'Your name',
-                controller: _name,
-                hint: 'e.g. Sara',
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.name],
-              ),
-            ),
-            const SizedBox(height: 16),
-            PPEnter(
-              index: 2,
-              child: PPField(
-                label: 'Email',
-                controller: _email,
-                hint: 'you@example.com',
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.email],
-                helper: _errorField == 'email' ? _error : null,
-                error: _errorField == 'email',
-              ),
-            ),
-            const SizedBox(height: 16),
-            PPEnter(
-              index: 2,
-              child: PPField(
-                label: 'Password',
-                controller: _password,
-                hint: 'At least 8 characters',
-                obscure: !_show,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.newPassword],
-                trailing: ShowPasswordButton(
-                  shown: _show,
-                  onTap: () => setState(() => _show = !_show),
-                ),
-                helper: _errorField == 'password' ? _error : null,
-                error: _errorField == 'password',
-              ),
-            ),
-            const SizedBox(height: 16),
-            PPEnter(
-              index: 2,
-              child: PPField(
-                label: 'Confirm password',
-                controller: _confirm,
-                hint: 'Type it again',
-                obscure: !_show,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _continue(),
-                autofillHints: const [AutofillHints.newPassword],
-                helper: _errorField == 'confirm' ? _error : null,
-                error: _errorField == 'confirm',
-              ),
-            ),
-            const SizedBox(height: 16),
-            PPEnter(
-              index: 2,
-              child: _CountryField(code: _region, onChanged: (v) => setState(() => _region = v)),
-            ),
-            const SizedBox(height: 18),
-            PPEnter(
-              index: 3,
-              child: PPCard(
-                color: c.leafSoft,
-                child: Row(
-                  children: [
-                    PPIcon(PPIcons.lock, size: 18, color: c.leaf),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Everything stays on your phone. Nothing is uploaded.',
-                        style: PPText.text(14, weight: 600, color: c.ink),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ]),
       ),
       bottomNavigationBar: PPBottomBar(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PPButton(
-              _busy ? 'One moment…' : 'Create account',
-              trailingIcon: PPIcons.arrow,
-              onTap: _busy ? null : _continue,
-            ),
-            PPTap(
-              onTap: () => Navigator.maybePop(context),
-              semanticLabel: 'Already have an account? Log in',
-              child: SizedBox(
-                height: 44,
-                child: Center(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: 'Already have an account? ',
-                          style: PPText.text(14, color: c.ink2),
-                        ),
-                        TextSpan(
-                          text: 'Log in',
-                          style: PPText.text(14, weight: 800, color: c.ink),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'By continuing you agree to the ',
-                  style: PPText.text(12, color: c.muted),
-                ),
-                _Link(
-                  'Terms',
-                  () => Navigator.pushNamed(
-                    context,
-                    Routes.legal,
-                    arguments: 'terms',
-                  ),
-                ),
-                Text(' and ', style: PPText.text(12, color: c.muted)),
-                _Link(
-                  'Privacy notice',
-                  () => Navigator.pushNamed(
-                    context,
-                    Routes.legal,
-                    arguments: 'privacy',
-                  ),
-                ),
-                Text('.', style: PPText.text(12, color: c.muted)),
-              ],
+            PPGoButton(_busy ? 'One moment…' : 'Create account', onTap: _busy ? null : _continue),
+            const SizedBox(height: 10),
+            // "Already have an account? Log in · By continuing you agree to the Terms"
+            Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: 'Already have an account? '),
+                TextSpan(text: 'Log in', style: UnderlineLink.style(context, 12), recognizer: _logInTap),
+                const TextSpan(text: ' · By continuing you agree to the '),
+                TextSpan(text: 'Terms', style: UnderlineLink.style(context, 12), recognizer: _termsTap),
+              ]),
+              textAlign: TextAlign.center,
+              style: noteStyle.copyWith(height: 1.45),
             ),
           ],
         ),
       ),
     );
   }
-}
-
-class _Link extends StatelessWidget {
-  const _Link(this.text, this.onTap);
-  final String text;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Text(
-      text,
-      style: PPText.text(
-        12,
-        weight: 800,
-        color: context.pp.ink,
-      ).copyWith(decoration: TextDecoration.underline),
-    ),
-  );
 }
 
 /// The phone's own country, if Petlee supports it (else United States).
@@ -309,23 +233,24 @@ class _CountryField extends StatelessWidget {
     final c = context.pp;
     final r = AppContent.instance.region(code);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Country', style: PPText.label.copyWith(color: c.ink)),
-      const SizedBox(height: 8),
+      Padding(padding: const EdgeInsets.fromLTRB(2, 0, 2, 8), child: Text('Country', style: PPText.label.copyWith(color: c.ink2))),
       PPTap(
         onTap: () => _pick(context),
         semanticLabel: 'Country: ${r.name}. Tap to change',
         child: Container(
-          height: 56,
+          height: 54,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.line, width: 1.5)),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line)),
           child: Row(children: [
-            Expanded(child: Text('${r.name} · ${r.currency}', style: PPText.text(16, color: c.ink))),
-            PPIcon(PPIcons.down, size: 18, color: c.ink2),
+            PPBadge(r.code, background: c.btn, color: c.btnFg, height: 26),
+            const SizedBox(width: 10),
+            Expanded(child: Text('${r.name} · ${r.currency}', style: PPText.text(15.5, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            PPIcon(PPIcons.down, size: 18, color: c.ink),
           ]),
         ),
       ),
-      const SizedBox(height: 6),
-      Text('Used for money and the emergency helplines in SOS.', style: PPText.caption.copyWith(color: c.muted)),
+      const SizedBox(height: 8),
+      Text('Sets your currency and the emergency helplines in SOS.', style: PPText.xs.copyWith(color: c.muted)),
     ]);
   }
 }

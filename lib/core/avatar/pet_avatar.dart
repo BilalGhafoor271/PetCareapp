@@ -33,7 +33,8 @@ class PetAvatar extends StatefulWidget {
   final bool? animate;
   final String label;
 
-  /// Path of a real photo of the pet on this phone. Shown instead of the cartoon when the file exists.
+  /// A real photo of the pet, shown instead of the cartoon: a file path on this phone, or
+  /// 'asset:assets/pets/milo.webp' for the bundled sample photos (cut-outs placed on the tint, as in the design).
   final String? photo;
 
   @override
@@ -137,6 +138,25 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final photo = widget.photo;
+    if (photo != null && photo.startsWith('asset:')) {
+      _syncTicker(false);
+      final s = widget.size;
+      // design: the cut-out sits on the circle tint, 112/120 wide, resting on the bottom edge
+      return Semantics(
+        image: true,
+        label: widget.label,
+        child: Container(
+          width: s,
+          height: s,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: widget.background == null ? null : _hex(widget.background!)),
+          clipBehavior: widget.background == null ? Clip.none : Clip.antiAlias,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(s * 4 / 120, s * 9 / 120, s * 4 / 120, 0),
+            child: Image.asset(photo.substring(6), fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (s * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true),
+          ),
+        ),
+      );
+    }
     if (photo != null && File(photo).existsSync()) {
       _syncTicker(false);
       final s = widget.size;
