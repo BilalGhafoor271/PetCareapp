@@ -209,7 +209,6 @@ class _BodyMapScreenState extends State<BodyMapScreen> {
           ),
         ],
         const SizedBox(height: 12),
-        PPNotice("The check uses $name's species and age to judge how urgent it is.", kind: PPNoticeKind.sky, icon: PPIcons.info),
       ],
     );
   }

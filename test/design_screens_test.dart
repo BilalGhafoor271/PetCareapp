@@ -171,8 +171,8 @@ void main() {
     // community
     go(AppTab.community);
     await shot('community', 'Community tab: feed');
-    await tapText('Lost & found');
-    await shot('community_lost', 'Community tab: lost & found');
+    await tapText('Lost and found');
+    await shot('community_lost', 'Community tab: lost and found');
     await tapText('Adopt');
     await shot('community_adopt', 'Community tab: adopt');
     await tapText('Breeding');

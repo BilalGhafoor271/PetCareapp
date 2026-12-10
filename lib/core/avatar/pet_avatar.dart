@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -10,6 +11,7 @@ import '../theme/text.dart';
 import 'avatar_spec.dart';
 import 'avatar_svg.dart';
 import 'look_target.dart';
+import 'pet_cutout.dart';
 
 /// Animated pet avatar ("Always alive, never busy"): blinks every 4.2 s, breathes every 3.6 s, ears sway,
 /// the collar tag swings and a sleepy "z" floats up. Open (calm) eyes follow the cursor or finger
@@ -135,6 +137,50 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
     );
   }
 
+  /// The pet cut out of its photo, standing on the backdrop like a sticker: thin white edge, soft
+  /// shadow, and the same slow breathing as the cartoon.
+  Widget _cutout(BuildContext context, String path) {
+    final s = widget.size;
+    final img = ResizeImage(FileImage(File(path)), width: (s * MediaQuery.devicePixelRatioOf(context)).round(), policy: ResizeImagePolicy.fit, allowUpscaling: false);
+    Widget pic({Color? tint, Offset at = Offset.zero}) => Transform.translate(
+          offset: at,
+          child: Image(
+            image: img,
+            fit: BoxFit.contain,
+            alignment: Alignment.bottomCenter,
+            gaplessPlayback: true,
+            color: tint,
+            colorBlendMode: tint == null ? null : BlendMode.srcIn,
+          ),
+        );
+    final edge = math.max(1.2, s * .011);
+    final sticker = Stack(fit: StackFit.expand, children: [
+      // soft shadow on the backdrop
+      Transform.translate(
+        offset: Offset(0, s * .02),
+        child: ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: s * .025, sigmaY: s * .025), child: pic(tint: const Color(0x38000000))),
+      ),
+      // white edge: the cut-out drawn white a little to each side
+      for (var i = 0; i < 8; i++) pic(tint: Colors.white, at: Offset.fromDirection(i * math.pi / 4, edge)),
+      pic(),
+    ]);
+    return Container(
+      width: s,
+      height: s,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: widget.background == null ? null : _hex(widget.background!)),
+      clipBehavior: widget.background == null ? Clip.none : Clip.antiAlias,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(s * .08, s * .1, s * .08, 0),
+        child: ValueListenableBuilder<double>(
+          valueListenable: _t,
+          child: RepaintBoundary(child: sticker),
+          // breathe: a little taller, anchored at the feet
+          builder: (_, t, child) => Transform.scale(scaleY: 1 + .018 * _wave(t, 3.6), scaleX: 1 + .006 * _wave(t, 3.6), alignment: Alignment.bottomCenter, child: child),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final photo = widget.photo;
@@ -156,6 +202,10 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
           ),
         ),
       );
+    }
+    if (isCutout(photo) && File(photo!).existsSync()) {
+      _syncTicker(_shouldAnimate(context));
+      return Semantics(image: true, label: widget.label, child: _cutout(context, photo));
     }
     if (photo != null && File(photo).existsSync()) {
       _syncTicker(false);

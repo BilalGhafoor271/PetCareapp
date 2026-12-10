@@ -78,7 +78,7 @@ class AdoptDetailScreen extends StatelessWidget {
           ),
         ]),
         const PPNotice('Never pay before meeting the pet in person.', kind: PPNoticeKind.amber, icon: PPIcons.alert),
-        Padding(padding: const EdgeInsets.only(top: 6), child: PPLink('Report this listing', onTap: () => showReportSheet(context, kind: 'adopt', ref: a.id))),
+        Padding(padding: const EdgeInsets.only(top: 6), child: PPLink('Report this listing', onTap: () => showReportSheet(context, kind: 'adopt', ref: a.id, by: a.by))),
       ],
     );
   }
@@ -179,7 +179,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
         const SizedBox(height: 12),
         const PPNotice('Never share bank details or passwords in chat.', kind: PPNoticeKind.amber, icon: PPIcons.alert),
         const SizedBox(height: 8),
-        const SampleNote(),
       ],
     );
   }
@@ -212,14 +211,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
     super.dispose();
   }
 
-  void _send(String id) {
+  Future<void> _send(String id) async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
+    if (!await CommunitySafety.check(context, t) || !mounted) return;
     context.appRead.community.send(id, t);
     _text.clear();
   }
 
   Future<void> _photo(String id) async {
+    if (!await CommunitySafety.check(context, '') || !mounted) return;
     final p = await pickCommunityPhoto(context);
     if (p != null && mounted) context.appRead.community.send(id, '', photo: p);
   }
@@ -277,6 +278,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   semanticLabel: t.pet.isEmpty ? t.peerShort : 'See ${t.pet}',
                   child: PersonPic(name: t.peerShort, size: 42, petName: t.pet.isEmpty ? null : t.pet, petSpecies: _petSpecies(store, t)),
                 ),
+                PPIconButton(PPIcons.more, label: 'Report or block', background: Colors.transparent, onTap: () => CommunitySafety.actions(context, name: t.peerName, kind: 'thread', ref: t.id, what: 'chat')),
               ]),
             ),
           ),
@@ -294,7 +296,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     )
                   else
                     const SizedBox(height: 8),
-                  _Bubble(m: t.msgs[i]),
+                  if (store.hidden.contains('msg|${t.id}|$i'))
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('Message hidden', textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)))
+                  else if (t.msgs[i].from == 'peer')
+                    GestureDetector(
+                      onLongPress: () => CommunitySafety.actions(context, name: t.peerName, kind: 'msg', ref: '${t.id}|$i', what: 'message'),
+                      child: _Bubble(m: t.msgs[i]),
+                    )
+                  else
+                    _Bubble(m: t.msgs[i]),
                 ],
                 if (read) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Read', textAlign: TextAlign.right, style: PPText.xs.copyWith(color: c.muted))),
                 if (meet != null) ...[
@@ -335,6 +345,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
               ],
             ),
           ),
+          if (store.isBlocked(t.peerName))
+            Container(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + MediaQuery.paddingOf(context).bottom),
+              color: c.ground,
+              child: Row(children: [
+                Expanded(child: Text('You blocked ${t.peerShort}. You can\'t send or get messages.', style: PPText.sm.copyWith(color: c.ink2))),
+                PPButton('Unblock', kind: PPButtonKind.outline, height: 40, expand: false, onTap: () => store.unblock(CommunityStore.personKey(t.peerName))),
+              ]),
+            )
+          else
           Container(
             padding: EdgeInsets.fromLTRB(20, 10, 20, 10 + MediaQuery.paddingOf(context).bottom),
             color: c.ground,

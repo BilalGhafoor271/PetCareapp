@@ -21,6 +21,10 @@ class AccountStore extends Repo {
   bool notifyDailyCheckIn = true;
   String checkInTime = '19:00';
   bool notifyCommunity = true;
+  bool notifyCare = true; // at each time on the daily care list, ask if it's done
+  // walk check: when you come home after a walk, ask if the dog came too (location + motion, on this phone only)
+  bool walkCheck = false;
+  double? homeLat, homeLng;
 
   // privacy
   bool shareWithFamily = true;
@@ -54,7 +58,9 @@ class AccountStore extends Repo {
     region = 'US';
     weightUnit = 'kg';
     theme = 'system';
-    notifyReminders = notifyDailyCheckIn = notifyCommunity = true;
+    notifyReminders = notifyDailyCheckIn = notifyCommunity = notifyCare = true;
+    walkCheck = false;
+    homeLat = homeLng = null;
     checkInTime = '19:00';
     shareWithFamily = true;
     helpers = [];
@@ -69,6 +75,7 @@ class AccountStore extends Repo {
         'email': email, 'name': name, 'phone': phone, 'createdAt': createdAt?.toIso8601String(),
         'region': region, 'weightUnit': weightUnit, 'theme': theme,
         'notifyReminders': notifyReminders, 'notifyDailyCheckIn': notifyDailyCheckIn, 'checkInTime': checkInTime, 'notifyCommunity': notifyCommunity,
+        'notifyCare': notifyCare, 'walkCheck': walkCheck, 'homeLat': homeLat, 'homeLng': homeLng,
         'shareWithFamily': shareWithFamily, 'helpers': helpers, 'loggedBy': loggedBy, 'analytics': analytics, 'marketing': marketing,
         'aiMemory': aiMemory,
         'bondLevel': bondLevel,
@@ -87,6 +94,10 @@ class AccountStore extends Repo {
     notifyDailyCheckIn = j['notifyDailyCheckIn'] ?? true;
     checkInTime = j['checkInTime'] ?? '19:00';
     notifyCommunity = j['notifyCommunity'] ?? true;
+    notifyCare = j['notifyCare'] ?? true;
+    walkCheck = j['walkCheck'] ?? false;
+    homeLat = (j['homeLat'] as num?)?.toDouble();
+    homeLng = (j['homeLng'] as num?)?.toDouble();
     shareWithFamily = j['shareWithFamily'] ?? true;
     helpers = ((j['helpers'] as List?) ?? const []).cast<String>().toList();
     loggedBy = j['loggedBy'] ?? '';

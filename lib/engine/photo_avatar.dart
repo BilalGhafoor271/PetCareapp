@@ -66,15 +66,16 @@ class PhotoAvatarResult {
 class PhotoAvatar {
   PhotoAvatar._();
 
-  /// [rgba] is the photo as 8-bit RGBA, [width] × [height].
-  static PhotoAvatarResult analyze(Uint8List rgba, int width, int height, {PetDetection detection = const PetDetection()}) {
+  /// [rgba] is the photo as 8-bit RGBA, [width] × [height]. With [cutout] the photo is a see-through
+  /// cut-out of the pet (Apple Vision / ML Kit), and its opaque pixels are exactly the pet.
+  static PhotoAvatarResult analyze(Uint8List rgba, int width, int height, {PetDetection detection = const PetDetection(), bool cutout = false}) {
     // ---- species and breed
     final (appSpecies, speciesConf, breed) = speciesFrom(detection.labels);
 
     // ---- pixels: small copy, pet area and background
     final step = math.max(1, (math.max(width, height) / 180).ceil());
     final gw = width ~/ step, gh = height ~/ step;
-    final box = detection.box ?? (.15, .1, .85, .95);
+    final box = cutout ? (0.0, 0.0, 1.0, 1.0) : detection.box ?? (.15, .1, .85, .95);
     final bx0 = (box.$1 * gw).floor().clamp(0, gw - 1), by0 = (box.$2 * gh).floor().clamp(0, gh - 1);
     final bx1 = (box.$3 * gw).ceil().clamp(bx0 + 1, gw), by1 = (box.$4 * gh).ceil().clamp(by0 + 1, gh);
 
@@ -85,7 +86,7 @@ class PhotoAvatar {
 
     // Background model: colours outside the pet box (or the image edge when the box fills the photo).
     final bg = <_Lab>[];
-    final hasOutside = detection.box != null && (bx1 - bx0) * (by1 - by0) < gw * gh * .8;
+    final hasOutside = !cutout && detection.box != null && (bx1 - bx0) * (by1 - by0) < gw * gh * .8;
     for (var y = 0; y < gh; y++) {
       for (var x = 0; x < gw; x++) {
         final inside = x >= bx0 && x < bx1 && y >= by0 && y < by1;
@@ -93,7 +94,7 @@ class PhotoAvatar {
         if (hasOutside ? !inside : edge) bg.add(px(x, y));
       }
     }
-    final bgCentres = bg.length < 20 ? <_Cluster>[] : _kmeans(bg, List.filled(bg.length, 1.0), 4).where((c) => c.weight > .05).toList();
+    final bgCentres = cutout || bg.length < 20 ? <_Cluster>[] : _kmeans(bg, List.filled(bg.length, 1.0), 4).where((c) => c.weight > .05).toList();
 
     // Background inside the box: background-looking pixels joined to the box edge (flood fill).
     // A pet the same colour as the floor in the middle of the photo is kept because it is not joined to the edge
@@ -151,7 +152,11 @@ class PhotoAvatar {
         for (var x = bx0; x < bx1; x++) {
           final dx = (x - cxm) / rx, dy = (y - cym) / ry;
           final r = dx * dx + dy * dy;
-          if (r > 1.1) continue; // corners of the box are mostly background
+          if (cutout) {
+            if (rgba[((y * step) * width + x * step) * 4 + 3] < 200) continue; // see-through: not the pet
+          } else if (r > 1.1) {
+            continue; // corners of the box are mostly background
+          }
           if (pass == 0 && isBg[(y - by0) * bw + (x - bx0)]) continue; // second pass: pet looks like the background, keep all
           pts.add(px(x, y));
           wts.add(1.25 - .6 * r);
@@ -170,7 +175,7 @@ class PhotoAvatar {
     final colours = [for (final c in clusters) FurColour(c.centre.toHex(), c.weight, c.centre.l)];
 
     // The avatar reads better a little brighter and cleaner than a shaded photo.
-    final fur = _furOf(main, fp).cartoon().toHex();
+    final fur = _furOf(main, fp, cutout: cutout).cartoon(upTo: cutout ? 40 : 28).toHex();
     final furConf = (main.weight * 1.2).clamp(.35, .95).toDouble();
 
     // ---- markings
@@ -350,10 +355,10 @@ class _Lab {
   // Cartoons are cleaner and a little more colourful than a shaded photo; greys stay grey.
   double get chroma => math.sqrt(a * a + b * b);
 
-  _Lab cartoon() {
+  _Lab cartoon({double upTo = 28}) {
     // Photos wash colours out: lift dull colours (up to chroma 28), leave greys and strong colours alone.
     final c = chroma;
-    final boost = c < 5 ? 1.0 : math.min(c * 1.6, math.max(c, 28)) / c;
+    final boost = c < 5 ? 1.0 : math.min(c * 1.6, math.max(c, upTo)) / c;
     return _Lab(math.min(96, l < 30 ? l + 5 : l + 6), a * boost, b * boost);
   }
 
@@ -478,10 +483,11 @@ List<_Cluster> _mergeShades(List<_Cluster> cs) {
 }
 
 /// The coat colour in good light: the brighter part of the pixels nearest the main colour (photos are mostly shade).
-_Lab _furOf(_Cluster main, List<_Lab> pts) {
+/// A clean cut-out has no glare from the background, so its mid-tones are the truest colour.
+_Lab _furOf(_Cluster main, List<_Lab> pts, {bool cutout = false}) {
   final near = [for (final p in pts) if (p.dist(main.centre) < 24) p]..sort((a, b) => a.l.compareTo(b.l));
   if (near.length < 10) return main.centre;
-  final top = near.sublist((near.length * .6).floor(), (near.length * .92).floor());
+  final top = near.sublist((near.length * (cutout ? .4 : .6)).floor(), (near.length * (cutout ? .8 : .92)).floor());
   var l = 0.0, a = 0.0, b = 0.0;
   for (final p in top) {
     l += p.l;

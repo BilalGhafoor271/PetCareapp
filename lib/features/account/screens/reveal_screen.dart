@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/pet_cutout.dart';
 import '../../../core/avatar/pet_avatar.dart';
 import '../../../core/format.dart';
 import '../../../core/routes.dart';
@@ -74,7 +75,7 @@ class _RevealScreenState extends State<RevealScreen> with SingleTickerProviderSt
       photo: pet.photoPath,
       size: ring - 44,
       background: pet.photoBg ?? '#FBF3E6',
-      animate: pet.photoPath == null,
+      animate: pet.photoPath == null || isCutout(pet.photoPath),
       label: "${pet.name}'s photo",
     );
 

@@ -15,6 +15,9 @@ import '../../../data/app_services.dart';
 import '../../../data/repo.dart';
 import '../community_store.dart';
 
+export 'safety.dart' show CommunitySafety, showReportSheet;
+import '../../../core/line_icons.dart';
+
 /// Route argument as a String (empty when missing).
 String routeArg(BuildContext context) => (ModalRoute.of(context)?.settings.arguments as String?) ?? '';
 
@@ -203,16 +206,113 @@ class _MapPainter extends CustomPainter {
 /// "Lost" / "Found" / "Reunited" tag.
 Widget lostBadge(BuildContext context, LostPet l) {
   final c = context.pp;
-  if (!l.open) return PPBadge('Reunited', background: c.mossT, color: c.moss);
-  return l.isLost ? PPBadge('Lost', background: c.clayT, color: c.clay) : PPBadge('Found', background: c.mossT, color: c.moss);
+  if (!l.open) return CommTag('Reunited', background: c.mossT, color: c.moss);
+  return l.isLost ? CommTag('Lost', background: c.clayT, color: c.clay) : CommTag('Found', background: c.mossT, color: c.moss);
 }
+
+/// Small tag at radius 6 (the unslop `.tag`): 12.5 pt, weight 600. Plain by default.
+class CommTag extends StatelessWidget {
+  const CommTag(this.text, {super.key, this.background, this.color});
+  final String text;
+  final Color? background;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: background ?? c.soft, borderRadius: BorderRadius.circular(6)),
+      child: Text(text, style: PPText.text(12.5, weight: 600, height: 16, color: color ?? c.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+  }
+}
+
+/// Choice chip at radius 10 (the unslop `.tabs4 div`): ink fill when selected, surface with a hairline otherwise.
+class CommChip extends StatelessWidget {
+  const CommChip(this.label, {super.key, required this.selected, required this.onTap, this.icon, this.height = 38});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? icon;
+  final double height;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final fg = selected ? c.btnFg : c.ink2;
+    return PPTap(
+      onTap: onTap,
+      selected: selected,
+      semanticLabel: label,
+      child: AnimatedContainer(
+        duration: PPMotion.select,
+        curve: PPMotion.spring,
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: selected ? c.btn : c.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: selected ? c.btn : c.line2),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icon != null) ...[PPIcon(icon!, size: 16, color: fg), const SizedBox(width: 6)],
+          Flexible(child: Text(label, style: PPText.text(14.5, weight: 500, color: fg), maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Square icon button at radius 14 with a hairline (the unslop `.iconbtn`); [dot] adds a small clay dot.
+class CommIconButton extends StatelessWidget {
+  const CommIconButton(this.icon, {super.key, required this.label, required this.onTap, this.dot = false, this.size = 40, this.color});
+  final String icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool dot;
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    return PPTap(
+      onTap: onTap,
+      semanticLabel: label,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line2)),
+        child: Stack(alignment: Alignment.center, children: [
+          PPIcon(icon, size: 20, color: color ?? c.ink2),
+          if (dot) Positioned(top: 9, right: 10, child: Container(width: 6, height: 6, decoration: BoxDecoration(color: c.clay, shape: BoxShape.circle))),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Plain card for the community tab: surface, radius 20, hairline.
+class CommCard extends StatelessWidget {
+  const CommCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.onTap, this.semanticLabel});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+  final String? semanticLabel;
+  @override
+  Widget build(BuildContext context) => PPCard(radius: 20, padding: padding, onTap: onTap, semanticLabel: semanticLabel, child: child);
+}
+
+/// Card title: Figtree 15 pt, weight 600.
+TextStyle commName(BuildContext context) => PPText.text(15, weight: 600, height: 20, color: context.pp.ink);
+
+/// Muted one-line caption: 13 pt.
+TextStyle commSub(BuildContext context) => PPText.text(13, weight: 400, height: 18, color: context.pp.muted);
 
 /// Tick tag ("✓ Vaccinated") used on listings.
 class TickTag extends StatelessWidget {
   const TickTag(this.text, {super.key});
   final String text;
   @override
-  Widget build(BuildContext context) => PPBadge(text, background: context.pp.mossT, color: context.pp.moss, icon: PPIcons.check, height: 28);
+  Widget build(BuildContext context) => PPBadge(text, background: context.pp.mossT, color: context.pp.moss, icon: PPLineIcons.check, height: 28);
 }
 
 /// Underlined small link ("Report this listing", "+ Report").
@@ -277,47 +377,6 @@ Future<void> shareText(String text, {String? subject}) => SharePlus.instance.sha
 
 // ------------------------------------------------------------------ report
 
-/// "Report this post" sheet with the REPORT_WHY reasons.
-Future<void> showReportSheet(BuildContext context, {required String kind, required String ref}) async {
-  final store = context.appRead.community;
-  if (store.reported(kind, ref)) {
-    toastPP(context, 'You already reported this. Thanks!');
-    return;
-  }
-  String? why;
-  final note = TextEditingController();
-  final sent = await showPPSheet<bool>(
-    context,
-    title: 'Report',
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Our team checks every report. The poster isn\'t told who reported them.', style: PPText.p.copyWith(color: ctx.pp.ink2)),
-        const SizedBox(height: 14),
-        for (final r in CommunityStore.reportReasons) ...[
-          PPChip(r, selected: why == r, showCheck: true, onTap: () => set(() => why = r)),
-          const SizedBox(height: 8),
-        ],
-        const SizedBox(height: 6),
-        PPField(label: 'Details', optional: 'Optional', controller: note, maxLines: 3, hint: 'Anything that helps us check'),
-        const SizedBox(height: 16),
-        PPButton('Send report', onTap: why == null ? null : () => Navigator.pop(ctx, true)),
-      ]),
-    ),
-  );
-  if (sent == true && why != null) {
-    store.report(kind: kind, ref: ref, why: why!, note: note.text);
-    if (context.mounted) toastPP(context, 'Thanks, we\'ll take a look');
-  }
-  disposeAfterSheet([note]);
-}
-
-/// Tells people plainly that the community is sample data (there is no server).
-class SampleNote extends StatelessWidget {
-  const SampleNote({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      const PPNotice('Sample community: these posts and pets are examples. Your own posts stay on this phone and aren\'t sent anywhere.', kind: PPNoticeKind.amber, icon: PPIcons.info);
-}
 
 /// Design `.chips.scroll`: a row that scrolls sideways and runs to the screen edges (the page has 20 pt padding).
 class EdgeScroll extends StatelessWidget {
@@ -343,20 +402,31 @@ class EdgeScroll extends StatelessWidget {
       );
 }
 
-/// Section title row with the design's margins (26 above, 12 below).
+/// Section title row (unslop `.sec`): Bricolage 20 / 600 title, a plain muted action on the right.
 class Sect extends StatelessWidget {
-  const Sect(this.title, {super.key, this.action, this.onAction, this.trailing});
+  const Sect(this.title, {super.key, this.action, this.onAction, this.trailing, this.top = 26});
   final String title;
   final String? action;
   final VoidCallback? onAction;
   final Widget? trailing;
+  final double top;
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(2, 26, 2, 12),
-        child: trailing == null
-            ? PPSectionHeader(title, action: action, onAction: onAction)
-            : Row(children: [Expanded(child: Text(title, style: PPText.h3.copyWith(color: context.pp.ink))), trailing!]),
-      );
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(0, top, 0, 12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(child: Text(title, style: PPText.display(20, weight: 600, spacing: -0.2, color: c.ink))),
+        ?trailing,
+        if (trailing == null && action != null)
+          PPTap(
+            onTap: onAction,
+            semanticLabel: action,
+            child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(action!, style: PPText.text(14, weight: 500, color: c.ink2))),
+          ),
+      ]),
+    );
+  }
 }
 
 /// "2,400"
@@ -371,8 +441,8 @@ Future<String?> pickCommunityPhoto(BuildContext context) async {
     final c = ctx.pp;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PPGroup(children: [
-        PPListRow(leading: PPIconBox(PPIcons.camera, background: c.soft, color: c.ink), title: 'Take a photo', onTap: () => Navigator.pop(ctx, ImageSource.camera)),
-        PPListRow(leading: PPIconBox(PPIcons.image, background: c.soft, color: c.ink), title: 'Choose from photos', onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
+        PPListRow(leading: PPIconBox(PPLineIcons.camera, background: c.soft, color: c.ink), title: 'Take a photo', onTap: () => Navigator.pop(ctx, ImageSource.camera)),
+        PPListRow(leading: PPIconBox(PPLineIcons.image, background: c.soft, color: c.ink), title: 'Choose from photos', onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
       ]),
       const SizedBox(height: 10),
       Text('The photo stays on this phone.', style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center),

@@ -2,28 +2,46 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart' show GlobalKey, ScaffoldMessengerState;
+
+import '../core/widgets/widgets.dart' show snackPP;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'app_services.dart';
+import 'repo.dart';
+import 'walk_watch.dart';
 
-/// One phone notification to show at [at].
+/// Lets notification answers show a short message in the app ("Breakfast logged for Milo").
+final petleeMessenger = GlobalKey<ScaffoldMessengerState>();
+
+/// One phone notification to show at [at]. [payload] says what a tap or button does;
+/// [category] picks the buttons ('care': Done).
 class Alert {
-  const Alert(this.at, this.title, this.body);
+  const Alert(this.at, this.title, this.body, {this.payload, this.category});
   final DateTime at;
   final String title, body;
+  final String? payload, category;
+
+  /// Stable id, so the same reminder keeps its id when the list is rebuilt.
+  int get id => (payload ?? '$at$title').hashCode & 0x3fffffff;
   @override
   String toString() => '$at $title: $body';
 }
 
-/// Phone notifications for medicines, reminders and the daily check-in.
+/// Phone notifications for medicines, reminders, the daily check-in and the daily care list
+/// (meals, walks, water at the times the family set), plus the walk check.
 /// They are scheduled on the phone itself (no internet, no server) and rebuilt whenever
-/// the pets, health records or notification settings change.
+/// the pets, health records or notification settings change, so anything already logged
+/// never gets a reminder.
 class ReminderAlerts {
   ReminderAlerts(this.app);
   final AppServices app;
+
+  /// Follow-up gap: if a care task is still not logged this long after its time, ask once more.
+  static const followUp = Duration(minutes: 60);
 
   /// The next alerts to schedule, soonest first (phones allow about 64 pending, so we keep 60).
   static List<Alert> plan(AppServices app, DateTime now, {int days = 7}) {
@@ -37,6 +55,29 @@ class ReminderAlerts {
     }
 
     final today = DateTime(now.year, now.month, now.day);
+    // daily care list: at each task's time ask if it's done (every day of the window), and once more
+    // an hour later if it still isn't logged (today and tomorrow). Everything is scheduled on the
+    // phone, so it comes even when Petlee is closed; it is rebuilt each time something is logged.
+    if (a.notifyCare) {
+      for (final pet in app.pets.pets) {
+        final tasks = app.health.careTasks(pet.id);
+        for (var d = 0; d < days; d++) {
+          final day = today.add(Duration(days: d));
+          for (final t in tasks) {
+            if (t.time == null || (d == 0 && t.done)) continue;
+            final first = at(day, t.time!);
+            final payload = 'care|${pet.id}|${t.id}|${isoDate(day)}';
+            if (first.isAfter(now)) {
+              out.add(Alert(first, '${t.label} for ${pet.name}', _careAsk(t.kind, pet.name), payload: payload, category: 'care'));
+            }
+            final again = first.add(followUp);
+            if (d < 2 && again.isAfter(now)) {
+              out.add(Alert(again, '${t.label} isn’t logged yet', _careAgain(t.kind, pet.name), payload: '$payload|again', category: 'care'));
+            }
+          }
+        }
+      }
+    }
     if (a.notifyReminders) {
       // medicines: every dose in the next week that isn't ticked off yet
       for (final m in app.health.medicines) {
@@ -70,7 +111,80 @@ class ReminderAlerts {
       }
     }
     out.sort((x, y) => x.at.compareTo(y.at));
-    return out.take(60).toList();
+    if (out.length <= limit) return out;
+    // phones hold about 64 waiting notifications: keep the soonest, and if Petlee isn't opened
+    // before they run out, the last one asks to open it so reminders keep coming
+    final kept = out.take(limit - 1).toList();
+    kept.add(Alert(kept.last.at.add(const Duration(minutes: 5)), 'Keep Petlee reminders coming', 'Open Petlee once so we can plan the next days of reminders.', payload: 'refresh'));
+    return kept;
+  }
+
+  /// Most notifications we leave waiting on the phone (iPhone allows 64).
+  static const limit = 60;
+
+  static String _careAsk(String kind, String name) => switch (kind) {
+        'food' => 'Has $name eaten? Tap Done to log it.',
+        'walk' => 'Time for $name’s walk. Tap Done when you’re back.',
+        'water' => 'Give $name fresh water, then tap Done.',
+        'play' => 'Time to play with $name. Tap Done after.',
+        'litter' => 'Time to clean the litter box. Tap Done after.',
+        'groom' => 'Time to brush $name. Tap Done after.',
+        _ => 'Tap Done when it’s finished.',
+      };
+
+  static String _careAgain(String kind, String name) => switch (kind) {
+        'food' => 'Did $name eat? Tap Done so the log stays right.',
+        'walk' => 'Did $name get a walk? Tap Done so the log stays right.',
+        'water' => 'Did $name get fresh water? Tap Done so the log stays right.',
+        _ => 'Is it done? Tap Done so the log stays right.',
+      };
+
+  // ---------------------------------------------------------------- answering a notification
+
+  /// What a tap or a button on a notification does. Returns the message to show in the app.
+  /// `care|pet|task|day[|again]`: tick the task off and log it. `walk|minutes|start`: log a walk
+  /// for every pet with walks on its care list.
+  static String? answer(AppServices app, String payload, {String? action}) {
+    if (payload.startsWith('care|')) {
+      final p = payload.split('|');
+      if (p.length < 4) return null;
+      final pet = app.pets.byId(p[1]);
+      if (pet == null) return null;
+      final task = app.health.careTasks(pet.id).where((t) => t.id == p[2]).firstOrNull;
+      if (task == null) return null;
+      if (p[3] != todayIso()) return 'That reminder was for another day';
+      if (task.done) return '${task.label} is already logged for ${pet.name}';
+      app.health.completeCareTask(pet.id, task.id, by: app.account.logger);
+      return '${task.label} logged for ${pet.name}';
+    }
+    final w = parseWalkPayload(payload);
+    if (w != null) {
+      final walkers = app.pets.pets.where((p) => app.health.careTasks(p.id).any((t) => t.kind == 'walk')).toList();
+      final pets = walkers.isNotEmpty ? walkers : app.pets.pets.where((p) => p.species == 'dog').toList();
+      if (pets.isEmpty) return null;
+      final logged = <String>[];
+      for (final pet in pets) {
+        // don't log the same walk twice (tapped twice, or logged by hand already)
+        final last = app.health.lastEvent(pet.id, 'walk');
+        if (last != null && last.at.isAfter(w.start.subtract(const Duration(minutes: 30)))) continue;
+        app.health.logEvent(pet.id, 'walk', by: app.account.logger, at: w.start);
+        logged.add(pet.name);
+      }
+      if (logged.isEmpty) return 'This walk is already logged';
+      return '${w.minutes} min walk logged for ${logged.join(' and ')}';
+    }
+    return null;
+  }
+
+  void _handle(String? payload, {String? action}) {
+    if (payload == null || payload.isEmpty) return;
+    final msg = answer(app, payload, action: action);
+    if (msg != null) {
+      // the app may still be starting when it was opened from the notification
+      Future.delayed(const Duration(milliseconds: 600), () {
+        snackPP(null, msg, messenger: petleeMessenger.currentState, aboveTabs: true);
+      });
+    }
   }
 
   // ---------------------------------------------------------------- scheduling on the phone
@@ -80,7 +194,11 @@ class ReminderAlerts {
   Timer? _debounce;
 
   /// Off in widget tests and on platforms without notifications.
-  static bool get supported => !kIsWeb && (Platform.isIOS || Platform.isAndroid) && !Platform.environment.containsKey('FLUTTER_TEST');
+  static bool get supported => !kIsWeb && (Platform.isIOS || Platform.isAndroid) && (onDevice || !Platform.environment.containsKey('FLUTTER_TEST'));
+
+  /// Set by the on-device tests (integration_test), which run with FLUTTER_TEST set but have real notifications.
+  @visibleForTesting
+  static bool onDevice = false;
 
   /// Start listening; alerts are rebuilt a moment after any change.
   void start() {
@@ -88,7 +206,39 @@ class ReminderAlerts {
     for (final s in [app.account, app.pets, app.health]) {
       s.addListener(_changed);
     }
+    WalkWatch.onAction = (p) => _handle(p);
+    WalkWatch.listen();
+    unawaited(_startup());
     _changed();
+  }
+
+  /// Answers that opened the app, and the walk check turned back on (Android forgets it on restart).
+  Future<void> _startup() async {
+    try {
+      await _init();
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch != null && launch.didNotificationLaunchApp) {
+        final r = launch.notificationResponse;
+        _handle(r?.payload, action: r?.actionId);
+      }
+      final walk = await WalkWatch.launchAction();
+      if (walk != null) _handle(walk);
+      await syncWalkCheck(app);
+    } catch (e) {
+      debugPrint('Notification start-up: $e');
+    }
+  }
+
+  /// Turn the phone's walk check on or off to match the setting.
+  static Future<String> syncWalkCheck(AppServices app) async {
+    final a = app.account;
+    if (!a.walkCheck || a.homeLat == null || a.homeLng == null || !app.signedIn) {
+      await WalkWatch.disable();
+      return 'off';
+    }
+    final dogs = app.pets.pets.where((p) => app.health.careTasks(p.id).any((t) => t.kind == 'walk')).map((p) => p.name).toList();
+    final name = dogs.isEmpty ? 'your dog' : dogs.length == 1 ? dogs.first : 'your dogs';
+    return WalkWatch.enable(lat: a.homeLat!, lng: a.homeLng!, petName: name);
   }
 
   void _changed() {
@@ -106,10 +256,23 @@ class ReminderAlerts {
       // keep UTC if the zone is unknown
     }
     await _plugin.initialize(
-      settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
+      settings: InitializationSettings(
+        android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+          notificationCategories: [
+            DarwinNotificationCategory('care', actions: [
+              DarwinNotificationAction.plain('done', 'Done', options: {DarwinNotificationActionOption.foreground}),
+            ]),
+            DarwinNotificationCategory('walk', actions: [
+              DarwinNotificationAction.plain('done', 'Yes, log the walk', options: {DarwinNotificationActionOption.foreground}),
+            ]),
+          ],
+        ),
       ),
+      onDidReceiveNotificationResponse: (r) => _handle(r.payload, action: r.actionId),
     );
     _ready = true;
   }
@@ -118,32 +281,62 @@ class ReminderAlerts {
     if (_asked) return;
     _asked = true;
     await _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()?.requestPermissions(alert: true, sound: true, badge: true);
-    await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestNotificationsPermission();
+    // meal and walk times should arrive on time, not up to an hour late
+    if (android != null && !(await android.canScheduleExactNotifications() ?? true)) await android.requestExactAlarmsPermission();
   }
+
+  static NotificationDetails _details(Alert a) => NotificationDetails(
+        android: AndroidNotificationDetails(
+          a.category == 'care' ? 'care' : 'reminders',
+          a.category == 'care' ? 'Daily care' : 'Reminders',
+          channelDescription: a.category == 'care' ? 'Meals, walks and water at the times you set' : 'Medicines, care reminders and the daily check-in',
+          importance: Importance.high,
+          priority: Priority.high,
+          actions: a.category == 'care' ? const [AndroidNotificationAction('done', 'Done', showsUserInterface: true, cancelNotification: true)] : null,
+        ),
+        iOS: DarwinNotificationDetails(presentAlert: true, presentBanner: true, presentList: true, presentSound: true, categoryIdentifier: a.category),
+      );
 
   Future<void> _reschedule() async {
     try {
       await _init();
-      await _plugin.cancelAll();
+      // only the waiting ones: a walk notice or a care question already on screen stays
+      await _plugin.cancelAllPendingNotifications();
+      await _clearAnswered();
       final alerts = plan(app, DateTime.now());
       if (alerts.isEmpty) return;
       await _askOnce();
-      const details = NotificationDetails(
-        android: AndroidNotificationDetails('reminders', 'Reminders', channelDescription: 'Medicines, care reminders and the daily check-in', importance: Importance.high, priority: Priority.high),
-        iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
-      );
-      for (final (i, a) in alerts.indexed) {
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      final exact = android == null || (await android.canScheduleExactNotifications() ?? false);
+      for (final a in alerts) {
         await _plugin.zonedSchedule(
-          id: i,
+          id: a.id,
           scheduledDate: tz.TZDateTime.from(a.at, tz.local),
-          notificationDetails: details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          notificationDetails: _details(a),
+          // on time even in battery saving when the phone allows exact alarms
+          androidScheduleMode: exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle,
           title: a.title,
           body: a.body,
+          payload: a.payload,
         );
       }
     } catch (e) {
       debugPrint('Could not schedule reminders: $e');
+    }
+  }
+
+  /// Take care questions off the screen once that task is logged in the app.
+  Future<void> _clearAnswered() async {
+    try {
+      for (final n in await _plugin.getActiveNotifications()) {
+        final p = n.payload?.split('|');
+        if (p == null || p.length < 4 || p[0] != 'care' || n.id == null) continue;
+        if (p[3] != todayIso() || app.health.isCareDone(p[1], p[2])) await _plugin.cancel(id: n.id!);
+      }
+    } catch (_) {
+      // older phones can't list shown notifications
     }
   }
 }

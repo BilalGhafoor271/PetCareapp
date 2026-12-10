@@ -8,6 +8,12 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Petlee</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Petlee shows lost and found pets near you on the map and saves where home is for the walk check. Your location stays on this phone.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>The walk check notices when you come home from a walk and asks if your dog came too, so walks get logged. Your location stays on this phone and is never sent anywhere.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>The walk check uses motion to tell a walk from a drive. It stays on this phone.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos of your pet, bills and documents. Photos stay on your phone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

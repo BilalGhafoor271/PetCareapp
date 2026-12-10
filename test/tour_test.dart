@@ -63,7 +63,7 @@ void main() {
       '17_triage': ['HOW URGENT', '~Treat at home and watch'],
       '10_lost': ['~Ginger tabby', 'Message Ayesha'],
       '12_breeding': ['Find a partner for Milo', '~can\'t be listed'],
-      '14_ai': ['Symptom check', 'Food check'],
+      '14_ai': ['Start symptom check', 'Food check'],
       '19_food': ['Chocolate', '~Grapes'],
     };
     final rects = <String, List<double>>{};
@@ -183,7 +183,7 @@ void main() {
     await tapText('Breeding');
     await shot('12_breeding');
     await page('12_breed_detail', Routes.breedDetail, c.breeding.first.id);
-    await tapText('Lost & found');
+    await tapText('Lost and found');
     await page('13_tag', Routes.tag, pet);
 
     // AI

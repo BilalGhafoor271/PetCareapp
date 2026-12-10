@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/pet_cutout.dart';
 import '../../../core/avatar/pet_avatar.dart';
 import '../../../core/avatar/sample_photos.dart';
 import '../../../core/format.dart';
@@ -10,6 +11,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
 import '../health_store.dart';
+import '../../../core/line_icons.dart';
 
 /// The pet the Health screens are showing (the app's active pet).
 Pet? healthPet(BuildContext context) => context.app.pets.active;
@@ -90,12 +92,12 @@ void focusFieldIn(GlobalKey key) {
 
 /// Icon for a reminder in the design's set (scissors for nail trims, syringe for vaccines...).
 String reminderIcon(Reminder r) => switch (r.kind) {
-      'nail' => PPIcons.scissors,
-      'vaccine' => PPIcons.syringe,
-      'med' => PPIcons.pill,
-      'flea' || 'heartworm' || 'worm' => PPIcons.shield,
-      'dental' => PPIcons.brush,
-      'checkup' => PPIcons.aid,
+      'nail' => PPLineIcons.scissors,
+      'vaccine' => PPLineIcons.syringe,
+      'med' => PPLineIcons.pill,
+      'flea' || 'heartworm' || 'worm' => PPLineIcons.shield,
+      'dental' => PPLineIcons.brush,
+      'checkup' => PPLineIcons.aid,
       _ => r.icon,
     };
 
@@ -225,7 +227,7 @@ class HealthRow extends StatelessWidget {
             ]),
           ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-          if (chevron) ...[const SizedBox(width: 6), PPIcon(PPIcons.chev, size: 18, color: c.muted)],
+          if (chevron) ...[const SizedBox(width: 6), PPIcon(PPLineIcons.chev, size: 18, color: c.muted)],
         ]),
       ),
     );
@@ -294,11 +296,14 @@ class HealthPetPic extends StatelessWidget {
 /// The pet's own face for a mood tile ('good' | 'meh' | 'sick'). Milo's sample photo has three expressions;
 /// other photos are used as they are; pets without a photo get the drawn avatar with a matching mood.
 class MoodFace extends StatelessWidget {
-  const MoodFace({super.key, required this.pet, required this.mood, required this.background, this.size = 66});
+  const MoodFace({super.key, required this.pet, required this.mood, required this.background, this.size = 66, this.bare = false});
   final Pet pet;
   final String mood;
   final Color background;
   final double size;
+
+  /// No tint circle: a cut-out photo stands on its own, other photos get radius-10 corners.
+  final bool bare;
 
   @override
   Widget build(BuildContext context) {
@@ -307,9 +312,28 @@ class MoodFace extends StatelessWidget {
     if (photo != null && photo.startsWith('asset:')) {
       var path = photo.substring(6);
       if (path == 'assets/pets/milo.webp' && mood != 'good') path = 'assets/pets/milo_$mood.webp';
+      if (bare) {
+        return SizedBox(
+          width: size,
+          height: size,
+          child: Image.asset(path, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true),
+        );
+      }
       img = Image.asset(path, fit: BoxFit.cover, alignment: Alignment.topCenter, cacheWidth: (size * 1.3 * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true);
+    } else if (isCutout(photo) && File(photo!).existsSync()) {
+      if (bare) {
+        return SizedBox(
+          width: size,
+          height: size,
+          child: Image.file(File(photo), fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true),
+        );
+      }
+      img = Image.file(File(photo), fit: BoxFit.cover, alignment: Alignment.topCenter, gaplessPlayback: true);
     } else if (photo != null && File(photo).existsSync()) {
       img = Image.file(File(photo), fit: BoxFit.cover, gaplessPlayback: true);
+    }
+    if (bare && img != null) {
+      return ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: size, height: size, child: img));
     }
     if (img == null) {
       return Container(
@@ -618,7 +642,7 @@ String? weightStatus(HealthStore h, String petId) {
 Widget? weightBadge(BuildContext context, HealthStore h, String petId, {double height = 24}) {
   final c = context.pp;
   return switch (weightStatus(h, petId)) {
-    'ok' => PPBadge('Healthy range', icon: PPIcons.check, background: c.mossT, color: c.moss, height: height),
+    'ok' => PPBadge('Healthy range', icon: PPLineIcons.check, background: c.mossT, color: c.moss, height: height),
     'below' => PPBadge('Below target', background: c.amberT, color: c.amber, height: height),
     'above' => PPBadge('Above target', background: c.amberT, color: c.amber, height: height),
     _ => null,

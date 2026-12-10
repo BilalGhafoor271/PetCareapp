@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/widgets.dart';
+import '../../../core/line_icons.dart';
 import '../../../data/content.dart';
 
 /// EXP_CATS from content.json. The stored key 'vet' is shown as "Health care" (kept so saved expenses still load).
@@ -40,24 +41,14 @@ Color catColor(BuildContext context, String cat) {
   };
 }
 
-/// Colour of a category's slice in the spend bar on the dark Money card.
-Color catBarColor(String cat) => switch (cat) {
-      'food' => PPColors.yolk,
-      'meds' => const Color(0xFF93B9D4),
-      'vet' => const Color(0xFFE8875C),
-      'grooming' => const Color(0xFFAAB78F),
-      'insurance' => const Color(0xFF6FA585),
-      _ => const Color(0xFFB9AE9F),
-    };
-
 /// Icon for an expense category.
 String catIcon(String cat) => switch (cat) {
-      'food' => PPIcons.bowl,
-      'vet' => PPIcons.heart,
-      'meds' => PPIcons.pill,
-      'grooming' => PPIcons.scissors,
-      'insurance' => PPIcons.shield,
-      _ => PPIcons.receipt,
+      'food' => PPLineIcons.bowl,
+      'vet' => PPLineIcons.heart,
+      'meds' => PPLineIcons.pill,
+      'grooming' => PPLineIcons.scissors,
+      'insurance' => PPLineIcons.shield,
+      _ => PPLineIcons.receipt,
     };
 
 /// Bare category icon (design `.ibox` without `.solid`).

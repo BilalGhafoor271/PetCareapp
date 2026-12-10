@@ -323,9 +323,10 @@ class _PetCard extends StatelessWidget {
 
   Future<void> _photo(BuildContext context) async {
     final pets = context.appRead.pets;
-    final choice = await choosePetPhoto(context, petId: pet.id, petName: pet.name, current: pet.photoPath);
+    final choice = await choosePetPhoto(context, petId: pet.id, petName: pet.name, current: pet.photoPath, avatar: pet.avatar, species: pet.species, breed: pet.breed);
     if (choice == null) return;
     pet.photoPath = choice is PetPhotoPicked ? choice.path : null;
+    if (choice is PetPhotoPicked && choice.avatar != null) pet.avatar = choice.avatar!;
     pets.update(pet);
   }
 

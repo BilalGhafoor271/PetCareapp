@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawpilot/core/avatar/pet_cutout.dart';
 import 'package:pawpilot/engine/photo_avatar.dart';
 
 /// Made-up photos: a pet-shaped ellipse on grass, with optional markings, in a known box.
@@ -92,5 +93,26 @@ void main() {
         detection: const PetDetection(box: box, labels: [('dog', .9), ('Samoyed', .7)]));
     expect(r.spec.pattern, 'none');
     expect(r.spec.ears, 'pointy');
+  });
+
+  test('cut-out: only the opaque pixels count, even when the pet looks like the floor', () {
+    // a cut-out (see-through around the pet) whose transparent pixels are grey like a floor
+    final px = pic(240, 300, [150, 150, 150], [224, 138, 60], mark: [245, 243, 238], kind: 'blaze');
+    for (var y = 0; y < 300; y++) {
+      for (var x = 0; x < 240; x++) {
+        final dx = (x - 120) / (240 * .3), dy = (y - 150) / (300 * .38);
+        if (dx * dx + dy * dy >= 1) px[(y * 240 + x) * 4 + 3] = 0;
+      }
+    }
+    final r = PhotoAvatar.analyze(px, 240, 300, cutout: true);
+    expect(r.furName, 'Ginger');
+    expect(r.spec.pattern, 'blaze');
+  });
+
+  test('cut-out files sit next to the photo', () {
+    expect(cutoutPathFor('/d/pet_photos/p1_123.jpg'), '/d/pet_photos/p1_123_cut.png');
+    expect(isCutout('/d/pet_photos/p1_123_cut.png'), isTrue);
+    expect(isCutout('/d/pet_photos/p1_123.jpg'), isFalse);
+    expect(isCutout('asset:assets/pets/milo.webp'), isFalse);
   });
 }

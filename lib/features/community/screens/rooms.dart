@@ -6,6 +6,7 @@ import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../community_store.dart';
+import '../../../core/line_icons.dart';
 import '../widgets/common.dart';
 import '../widgets/post_card.dart';
 
@@ -32,6 +33,8 @@ class _RoomScreenState extends State<RoomScreen> {
       builder: (ctx) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PPButton('Share this room', kind: PPButtonKind.secondary, icon: PPIcons.upload, onTap: () => Navigator.pop(ctx, 'share')),
         const SizedBox(height: 8),
+        PPButton('Community rules', kind: PPButtonKind.secondary, icon: PPLineIcons.shield, onTap: () => Navigator.pop(ctx, 'rules')),
+        const SizedBox(height: 8),
         room.joined
             ? PPButton('Leave room', kind: PPButtonKind.danger, icon: PPIcons.logout, onTap: () => Navigator.pop(ctx, 'leave'))
             : PPButton('Join room', icon: PPIcons.plus, onTap: () => Navigator.pop(ctx, 'join')),
@@ -41,6 +44,8 @@ class _RoomScreenState extends State<RoomScreen> {
     switch (act) {
       case 'share':
         shareText('${room.name} on Petlee: ${room.desc}');
+      case 'rules':
+        await CommunitySafety.showRules(context);
       case 'leave' || 'join':
         store.toggleJoin(room.id);
     }
@@ -116,11 +121,12 @@ class _NewPostScreenState extends State<NewPostScreen> {
     super.dispose();
   }
 
-  void _post() {
-    final app = context.appRead;
-    final roomId = routeArg(context);
+  Future<void> _post() async {
+    final String roomId = routeArg(context);
     final t = _text.text.trim();
     if (t.length < 3) return toastPP(context, 'Write a little more first');
+    if (!await CommunitySafety.check(context, t) || !mounted) return;
+    final app = context.appRead;
     final pet = app.pets.byId(_petId) ?? app.pets.active;
     if (pet == null) return toastPP(context, 'Add a pet first');
     app.community.addPost(roomId: roomId, text: t, by: app.account.firstName, petName: pet.name, avatar: pet.avatar, photo: _photo, area: _area);

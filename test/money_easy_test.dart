@@ -31,7 +31,7 @@ void main() {
       child: MaterialApp(theme: buildTheme(PPColors.light), onGenerateRoute: (s) => MaterialPageRoute(settings: s, builder: moneyRoutes[s.name]!), home: const Scaffold(body: MoneyTab())),
     ));
     await t.pump(const Duration(milliseconds: 800));
-    expect(find.textContaining('spent so far'), findsOneWidget);
+    expect(find.textContaining('Spent in'), findsOneWidget);
     final before = app.money.spentThisMonth();
     await t.tap(find.text('Food').first); // the Add spending tile
     for (var i = 0; i < 8; i++) {

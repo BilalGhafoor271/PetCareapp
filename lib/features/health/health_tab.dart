@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -8,7 +9,9 @@ import '../../data/app_services.dart';
 import '../../data/pets_store.dart';
 import 'health_store.dart';
 import 'widgets/check_in_sheet.dart';
+import 'widgets/health_tab_parts.dart';
 import 'widgets/health_widgets.dart';
+import '../../core/line_icons.dart';
 
 /// Health tab.
 /// Today: "How is Milo today?" (one tap), Quick log, and the pet's records at a glance.
@@ -27,28 +30,28 @@ class _HealthTabState extends State<HealthTab> {
     final c = context.pp;
     final app = context.app;
     final pet = app.pets.active;
-    final title = Text('Health', style: PPText.d1.copyWith(color: c.ink));
-    if (pet == null) return PPTabPage(title: 'Health', titleWidget: title, children: const [PPCard(child: PPEmpty('Add a pet to start tracking health.'))]);
+    final title = Text('Health', style: PPText.display(32, height: 35.2, weight: 600, spacing: -.64, color: c.ink));
+    if (pet == null) return PPTabPage(title: 'Health', titleWidget: title, children: const [HCard(child: PPEmpty('Add a pet to start tracking health'))]);
     app.health.syncPets(app.pets);
     final today = _seg == 'today';
     var i = 0;
     Widget e(Widget w) => PPEnter(index: i++, child: w);
     return PPTabPage(
       title: 'Health',
-      titleWidget: SizedBox(height: 64, child: Align(alignment: Alignment.centerLeft, child: title)),
+      titleWidget: SizedBox(height: 52, child: Align(alignment: Alignment.centerLeft, child: title)),
       gap: 0,
-      actions: [PPIconButton(PPIcons.upload, label: 'Share health summary', onTap: () => _share(context, pet))],
+      actions: [PPIconButton(PPLineIcons.upload, label: 'Share health summary', square: true, onTap: () => _share(context, pet))],
       children: [
-        if (app.pets.pets.length > 1) const HealthPetSwitcher(),
-        const Gap(12),
-        PPSegmented<String>(options: const [('today', 'Today'), ('rec', 'Records')], value: _seg, onChanged: (v) => setState(() => _seg = v)),
-        const Gap(12),
+        if (app.pets.pets.length > 1) ...[const SizedBox(height: 4), const HPetChips()],
+        const SizedBox(height: 16),
+        HSegmented<String>(options: const [('today', 'Today'), ('rec', 'Records')], value: _seg, onChanged: (v) => setState(() => _seg = v)),
+        const SizedBox(height: 20),
         if (today) ...[
           e(_FeelCard(pet: pet)),
-          HealthSection('Quick log', subtitle: 'Tap when it happens.', action: 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
+          HSec('Quick log', action: 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
           e(_QuickLog(pet: pet)),
-          HealthSection("${pet.name}'s records"),
-          e(_RecordsBento(pet: pet)),
+          HSec("${pet.name}'s records"),
+          e(_RecordsList(pet: pet)),
         ] else
           ..._records(context, pet).map(e),
       ],
@@ -57,15 +60,15 @@ class _HealthTabState extends State<HealthTab> {
 
   List<Widget> _records(BuildContext context, Pet pet) => [
         _WeightCard(pet: pet),
-        HealthSection('Daily routine', action: 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
+        HSec('Daily routine', action: 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
         _RoutineGroup(pet: pet),
-        HealthSection('Medicines', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.medicine)),
+        HSec('Medicines', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.medicine)),
         _MedicinesGroup(pet: pet),
-        HealthSection('Vaccines', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.vaccine)),
+        HSec('Vaccines', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.vaccine)),
         _VaccinesGroup(pet: pet),
-        HealthSection('Documents', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.document)),
+        HSec('Documents', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.document)),
         _DocumentsGroup(pet: pet),
-        HealthSection('History'),
+        const HSec('History'),
         _HistoryGroup(pet: pet),
       ];
 
@@ -157,7 +160,7 @@ class _FeelCard extends StatelessWidget {
         d.symptoms.clear();
       }
     });
-    if (f == 'good') toastPP(context, 'Great! Saved for today.');
+    if (f == 'good') toastPP(context, 'Saved for today');
   }
 
   void _checkSymptoms(BuildContext context, DailyLog d) {
@@ -166,238 +169,243 @@ class _FeelCard extends StatelessWidget {
     Navigator.pushNamed(context, Routes.symptomCheck, arguments: chips.isEmpty ? null : chips);
   }
 
+  /// "Logging as": the owner or one of the family helpers (Settings › Family and helpers).
+  void _pickLogger(BuildContext context) {
+    final a = context.appRead.account;
+    final names = [a.firstName, ...a.helpers];
+    showPPSheet<void>(
+      context,
+      title: 'Who is logging',
+      builder: (ctx) {
+        final c = ctx.pp;
+        return HGroup(children: [
+          for (final n in names)
+            PPTap(
+              onTap: () {
+                a.set((x) => x.loggedBy = n == a.firstName ? '' : n);
+                Navigator.pop(ctx);
+              },
+              selected: a.logger == n,
+              semanticLabel: n,
+              child: SizedBox(
+                height: 54,
+                child: Row(children: [
+                  Expanded(child: Text(n == a.firstName ? '$n (you)' : n, style: PPText.text(15.5, weight: 500, color: c.ink))),
+                  if (a.logger == n) PPIcon(PPLineIcons.check, size: 18, color: c.moss),
+                ]),
+              ),
+            ),
+        ]);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final h = context.app.health;
+    final app = context.app;
+    final h = app.health;
     final saved = h.todayLog(pet.id);
     final feel = saved?.feel ?? (saved == null ? null : (saved.flags.isEmpty ? 'good' : 'meh'));
     final d = saved ?? draftLog(h, pet.id, DateTime.now());
     final he = pet.sex == 'f' ? 'she' : 'he';
-    return PPCard(
-      padding: const EdgeInsets.all(18),
+    final canPick = app.account.helpers.isNotEmpty;
+    final lead = saved == null ? 'One tap is enough' : 'Saved${saved.by == null ? '' : ' by ${saved.by}'} · tap to change';
+    final titleStyle = PPText.display(20, height: 25, weight: 600, spacing: -.2, color: c.ink);
+    final caption = Text.rich(
+      TextSpan(children: [
+        TextSpan(text: lead),
+        if (canPick) ...[
+          const TextSpan(text: ' · logging as '),
+          TextSpan(text: app.account.logger, style: TextStyle(color: c.ink2, decoration: TextDecoration.underline, decorationColor: c.line2)),
+        ],
+      ]),
+      style: PPText.text(14, weight: 400, color: c.muted),
+    );
+    return HCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          HealthPetPic(pet: pet, size: 46),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('How is ${pet.name} today?', style: PPText.h3.copyWith(color: c.ink)),
-              const SizedBox(height: 4),
-              Text(saved == null ? 'One tap is enough.' : 'Saved${saved.by == null ? '' : ' by ${saved.by}'} · tap to change', style: PPText.xs.copyWith(color: c.muted)),
-            ]),
-          ),
-        ]),
-        if (context.app.account.helpers.isNotEmpty) ...[const SizedBox(height: 16), const _WhoRow()],
-        const SizedBox(height: 16),
-        Row(children: [
-          for (final (k, label, sub, tint, col) in [
-            ('good', 'Good', 'Eating, playing', c.mossT, c.moss),
-            ('meh', 'Not great', 'A bit off', c.amberT, c.amber),
-            ('sick', 'Unwell', 'Something’s wrong', c.clayT, c.clay),
-          ]) ...[
-            if (k != 'good') const SizedBox(width: 8),
-            Expanded(child: _MoodTile(pet: pet, mood: k, label: label, sub: sub, tint: tint, color: col, on: feel == k, onTap: () => _setFeel(context, k))),
-          ],
-        ]),
+        Text.rich(
+          TextSpan(style: titleStyle, children: [
+            const TextSpan(text: 'How is '),
+            WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: YolkUnderline(text: pet.name, style: titleStyle)),
+            const TextSpan(text: ' today?'),
+          ]),
+          semanticsLabel: 'How is ${pet.name} today?',
+        ),
+        const SizedBox(height: 2),
+        canPick ? PPTap(onTap: () => _pickLogger(context), semanticLabel: 'Change who is logging', minSize: 0, haptic: false, child: caption) : caption,
+        const SizedBox(height: 14),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (k, label, sub) in [('good', 'Good', 'Eating, playing'), ('meh', 'Not great', 'A bit off'), ('sick', 'Unwell', 'Something’s wrong')]) ...[
+              if (k != 'good') const SizedBox(width: 8),
+              Expanded(child: _MoodTile(pet: pet, mood: k, label: label, sub: sub, on: feel == k, onTap: () => _setFeel(context, k))),
+            ],
+          ]),
+        ),
         if (feel == 'meh' || feel == 'sick') ...[
-          const SizedBox(height: 16),
-          Text('What do you notice?', style: PPText.label.copyWith(color: c.ink)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 18),
+          Text('What do you notice?', style: PPText.text(14.5, weight: 600, color: c.ink)),
+          const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final k in _notice) PPChip(k, expand: false, showCheck: true, selected: _isOn(d, k), onTap: () => _save(context, (x) => _toggle(x, k))),
+            for (final k in _notice) HChip(k, selected: _isOn(d, k), onTap: () => _save(context, (x) => _toggle(x, k))),
           ]),
           const SizedBox(height: 14),
-          PPButton('Check what it could be', icon: PPIcons.pulse, height: 48, kind: PPButtonKind.ai, onTap: () => _checkSymptoms(context, d)),
+          HButton('Check what it could be', icon: PPLineIcons.pulse, onTap: () => _checkSymptoms(context, d)),
           if (feel == 'sick') ...[
-            const SizedBox(height: 8),
-            Text('If $he is struggling to breathe, collapsed or bleeding a lot, use SOS now.', style: PPText.xs.copyWith(color: c.sos)),
+            const SizedBox(height: 10),
+            Text('If $he is struggling to breathe, collapsed or bleeding a lot, use SOS now', style: PPText.text(13, weight: 500, color: c.sos)),
           ],
         ],
-        const SizedBox(height: 4),
-        Center(
-          child: PPTap(
-            onTap: () => showCheckInSheet(context, draftLog(h, pet.id, DateTime.now()), petName: pet.name),
-            semanticLabel: 'Add details: water, poop, a note',
-            minSize: 0,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-              child: Text('Add details: water, poop, a note', style: PPText.text(13, weight: 600, color: c.ink).copyWith(decoration: TextDecoration.underline, decorationColor: c.line2)),
-            ),
-          ),
-        ),
       ]),
     );
   }
 }
 
-/// Mood tile (design `.mood-tile`): the pet's face on a tint circle, label and a small line;
-/// when picked the tile takes the tint, gets a coloured border and a tick.
+/// Mood tile (mock `.mood`): radius 12, hairline; the pet's face, label and a small line.
+/// Picked = 2 px ink border, nothing else.
 class _MoodTile extends StatelessWidget {
-  const _MoodTile({required this.pet, required this.mood, required this.label, required this.sub, required this.tint, required this.color, required this.on, required this.onTap});
+  const _MoodTile({required this.pet, required this.mood, required this.label, required this.sub, required this.on, required this.onTap});
   final Pet pet;
   final String mood, label, sub;
-  final Color tint, color;
   final bool on;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final reduced = PPMotion.reduced(context);
-    final dur = reduced ? Duration.zero : const Duration(milliseconds: 220);
+    final dur = PPMotion.reduced(context) ? Duration.zero : const Duration(milliseconds: 150);
     return PPTap(
       onTap: onTap,
       selected: on,
       semanticLabel: label,
       child: AnimatedContainer(
         duration: dur,
-        padding: const EdgeInsets.fromLTRB(4, 12, 4, 12),
-        decoration: BoxDecoration(color: on ? tint : c.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: on ? color : c.line, width: 1.5)),
-        child: Stack(clipBehavior: Clip.none, children: [
-          Column(mainAxisSize: MainAxisSize.min, children: [
-            AnimatedScale(scale: on ? 1.06 : 1, duration: dur, curve: const Cubic(.3, 1.6, .5, 1), child: MoodFace(pet: pet, mood: mood, background: on ? c.surface : tint)),
-            const SizedBox(height: 8),
-            Text(label, style: PPText.text(14, weight: 700, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 2),
-            FittedBox(fit: BoxFit.scaleDown, child: Text(sub, style: PPText.text(11, color: c.muted), maxLines: 1)),
-          ]),
-          Positioned(
-            top: -4,
-            right: 4,
-            child: AnimatedOpacity(
-              duration: dur,
-              opacity: on ? 1 : 0,
-              child: AnimatedScale(
-                duration: dur,
-                scale: on ? 1 : .5,
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                  alignment: Alignment.center,
-                  child: const PPIcon(PPIcons.check, size: 12, color: Colors.white),
-                ),
-              ),
-            ),
-          ),
+        padding: EdgeInsets.symmetric(horizontal: on ? 3 : 4, vertical: on ? 9 : 10),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(HR.inner), border: Border.all(color: on ? c.ink : c.line2, width: on ? 2 : 1)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          MoodFace(pet: pet, mood: mood, background: c.soft, size: 60, bare: true),
+          const SizedBox(height: 6),
+          Text(label, style: PPText.text(14.5, weight: 500, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(sub, textAlign: TextAlign.center, style: PPText.text(12.5, weight: 400, height: 16, color: c.muted), maxLines: 2),
         ]),
       ),
     );
   }
 }
 
-/// "Logging as": the owner or one of the family helpers (Settings › Family and helpers).
-class _WhoRow extends StatelessWidget {
-  const _WhoRow();
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    final a = context.app.account;
-    final names = [a.firstName, ...a.helpers];
-    return Row(children: [
-      Text('Logging as', style: PPText.xs.copyWith(color: c.muted)),
-      const SizedBox(width: 10),
-      Expanded(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final n in names)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: PPChip(n, expand: false, selected: a.logger == n, onTap: () => a.set((x) => x.loggedBy = n == a.firstName ? '' : n)),
-              ),
-          ]),
-        ),
-      ),
-    ]);
-  }
-}
-
 // ----------------------------------------------------------------------------- quick log
 
-/// One-tap logs (Fed, Walk, Water, Poop, Pee, Treat, Play, Brush) in a 4-column grid. Logged today:
-/// filled with its tint; not yet: dashed outline. Logging also ticks the matching daily-care task.
+/// One-tap logs (Fed, Walk, Water, Poop, Pee, Treat, Play, Brush) in a 4×2 grid of quiet tiles.
+/// Logged today: card surface with a small green dot; not yet: dashed edge, transparent.
+/// Tap a "not yet" tile to log it; tap a logged tile to take back today's latest log of that kind.
+/// Logging also ticks the matching daily-care task (and taking it back unticks it).
 class _QuickLog extends StatelessWidget {
   const _QuickLog({required this.pet});
   final Pet pet;
 
-  static (String, Color, Color) _look(BuildContext context, String kind) {
-    final c = context.pp;
-    return switch (kind) {
-      'food' => (PPIcons.bowl, c.clayT, c.clay),
-      'walk' => (PPIcons.route, c.mossT, c.moss),
-      'water' => (PPIcons.drop, c.skyT, c.sky),
-      'poop' => (PPIcons.poop, c.amberT, c.amber),
-      'pee' => (PPIcons.drop, c.amberT, c.amber),
-      'treat' => (PPIcons.bone, c.clayT, c.clay),
-      'play' => (PPIcons.ball, c.mossT, c.moss),
-      'groom' => (PPIcons.brush, c.sageT, c.sage),
-      _ => (PPIcons.heart, c.clayT, c.clay),
-    };
+  static String _icon(String kind) => switch (kind) {
+        'food' => PPLineIcons.bowl,
+        'walk' => PPLineIcons.route,
+        'water' => PPLineIcons.drop,
+        'poop' => PPLineIcons.poop,
+        'pee' => PPLineIcons.drop,
+        'treat' => PPLineIcons.bone,
+        'play' => PPLineIcons.ball,
+        'groom' => PPLineIcons.brush,
+        _ => PPLineIcons.heart,
+      };
+
+  /// Today's logs of [kind] (newest first), leaving out anything set in the future.
+  static List<CareEvent> _today(HealthStore h, String petId, String kind) {
+    final soon = DateTime.now().add(const Duration(minutes: 1));
+    return h.eventsOn(petId, DateTime.now()).where((e) => e.kind == kind && e.at.isBefore(soon)).toList();
   }
 
-  void _log(BuildContext context, String kind, String label) {
+  void _snack(BuildContext context, String text, VoidCallback undo) {
+    snackPP(context, text, action: 'Undo', onAction: undo, aboveTabs: true);
+  }
+
+  void _tap(BuildContext context, String kind, String label) {
     final app = context.appRead;
-    final e = app.health.logEvent(pet.id, kind, by: app.account.logger);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text('$label logged for ${pet.name} · ${Fmt.time(e.at)}'),
-        duration: const Duration(seconds: 3),
-        action: SnackBarAction(label: 'Undo', onPressed: () => app.health.removeEvent(e.id)),
-      ));
+    final h = app.health;
+    HapticFeedback.lightImpact();
+    final today = _today(h, pet.id, kind);
+    if (today.isNotEmpty) {
+      // deselect: take back today's most recent log of this kind
+      final e = today.first;
+      h.removeEvent(e.id);
+      _snack(context, '$label removed', () => h.logEvent(pet.id, kind, by: e.by, at: e.at));
+      return;
+    }
+    final e = h.logEvent(pet.id, kind, by: app.account.logger);
+    _snack(context, '$label logged for ${pet.name} · ${Fmt.time(e.at)}', () => h.removeEvent(e.id));
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     final h = context.app.health;
-    final now = DateTime.now();
+    final dur = PPMotion.reduced(context) ? Duration.zero : const Duration(milliseconds: 150);
     return LayoutBuilder(builder: (context, box) {
       final w = (box.maxWidth - 3 * 8) / 4;
       return Wrap(spacing: 8, runSpacing: 8, children: [
         for (final (kind, label, _, _) in kQuickLogs)
           Builder(builder: (context) {
-            final last = h.lastEvent(pet.id, kind);
-            final done = last != null && Fmt.daysUntil(last.at) == 0 && last.at.isBefore(now.add(const Duration(minutes: 1)));
-            final (icon, tint, col) = _look(context, kind);
-            final body = Container(
+            final today = _today(h, pet.id, kind);
+            final done = today.isNotEmpty;
+            final body = AnimatedContainer(
+              duration: dur,
               width: w,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: done ? tint : Colors.transparent, borderRadius: BorderRadius.circular(18)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                PPIcon(icon, size: 22, color: done ? col : c.muted),
-                const SizedBox(height: 14),
-                Text(label, style: PPText.text(14, weight: 700, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(_last(last), style: PPText.text(11.5, color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+              height: 80,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: done ? c.surface : Colors.transparent,
+                borderRadius: BorderRadius.circular(HR.inner),
+                border: done ? Border.all(color: c.line) : null,
+              ),
+              child: Stack(children: [
+                Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                  PPIcon(_icon(kind), size: 20, color: c.muted),
+                  const SizedBox(height: 6),
+                  Text(label, style: PPText.text(14, weight: 600, height: 18, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(done ? _ago(today.first.at) : 'Not yet', style: PPText.text(12, weight: 400, height: 16, color: c.muted).copyWith(fontFeatures: const [FontFeature.tabularFigures()]), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ]),
+                Positioned(
+                  top: 10,
+                  right: 0,
+                  child: AnimatedOpacity(
+                    duration: dur,
+                    opacity: done ? 1 : 0,
+                    child: Container(width: 7, height: 7, decoration: BoxDecoration(color: c.moss, shape: BoxShape.circle)),
+                  ),
+                ),
               ]),
             );
             return PPTap(
-              onTap: () => _log(context, kind, label),
-              semanticLabel: 'Log $label',
-              child: done ? body : DashedBorder(color: c.line2, child: body),
+              onTap: () => _tap(context, kind, label),
+              haptic: false,
+              selected: done,
+              semanticLabel: done ? '$label, logged ${_ago(today.first.at)}. Tap to remove' : 'Log $label',
+              child: done ? body : DashedBorder(color: c.line2, radius: HR.inner, width: 1, child: body),
             );
           }),
       ]);
     });
   }
 
-  static String _last(CareEvent? e) {
-    if (e == null) return 'Not yet';
-    final now = DateTime.now();
-    final m = now.difference(e.at).inMinutes;
-    if (Fmt.daysUntil(e.at) != 0) return 'Not yet';
+  static String _ago(DateTime at) {
+    final m = DateTime.now().difference(at).inMinutes;
     if (m < 1) return 'Just now';
     if (m < 60) return '$m min ago';
     return '${m ~/ 60} h ago';
   }
 }
 
-// ----------------------------------------------------------------------------- records bento (Today)
+// ----------------------------------------------------------------------------- records at a glance (Today)
 
-class _RecordsBento extends StatelessWidget {
-  const _RecordsBento({required this.pet});
+class _RecordsList extends StatelessWidget {
+  const _RecordsList({required this.pet});
   final Pet pet;
 
   @override
@@ -405,21 +413,6 @@ class _RecordsBento extends StatelessWidget {
     final c = context.pp;
     final app = context.app;
     final h = app.health;
-    final unit = app.account.weightUnit;
-
-    // weight
-    final weights = h.weights(pet.id);
-    final kg = h.latestWeight(pet.id) ?? pet.weightKg;
-    final status = weightStatus(h, pet.id);
-    final since = DateTime.now().subtract(const Duration(days: 30));
-    final base = weights.where((w) => !w.date.isAfter(since)).lastOrNull ?? weights.firstOrNull;
-    String? change;
-    if (base != null && kg != null && weights.length > 1) {
-      final d = Fmt.fromKg(kg - base.kg, unit);
-      change = d.abs() < .05 ? 'Steady since ${Fmt.date(base.date)}' : '${d > 0 ? 'Up' : 'Down'} ${d.abs().toStringAsFixed(1)} $unit since ${Fmt.date(base.date)}';
-    }
-    final spark = weights.reversed.take(8).toList().reversed.map((w) => Fmt.fromKg(w.kg, unit)).toList();
-    final fmt = kg == null ? null : Fmt.weight(kg, unit).split(' ');
 
     // medicines
     final meds = h.medicinesFor(pet.id);
@@ -432,16 +425,18 @@ class _RecordsBento extends StatelessWidget {
         'monthly' => 'monthly',
         _ => 'if needed',
       };
-      return '${m.name} · $when';
+      final more = meds.length > 1 ? ' · +${meds.length - 1} more' : '';
+      return '${m.name} · $when$more';
     }
 
     // vaccines
     final vax = h.vaccinesFor(pet.id);
+    final vaxLate = vax.where((v) => v.daysLeft < 0).length;
     String vaxLine() {
       if (vax.isEmpty) return 'None saved yet';
       final v = vax.first;
       final d = v.daysLeft;
-      if (d < 0) return '${v.name} overdue';
+      if (d < 0) return '${v.name} was due ${Fmt.date(v.due)}';
       if (d <= 60) return '${v.name} due ${d == 0 ? 'today' : d == 1 ? 'tomorrow' : 'in $d days'}';
       return 'All up to date';
     }
@@ -456,109 +451,97 @@ class _RecordsBento extends StatelessWidget {
     final coming = rem.length - overdue;
 
     void open(String route, [Object? arg]) => Navigator.pushNamed(context, route, arguments: arg);
-    Widget tile(String icon, Color color, String title, Widget sub, VoidCallback onTap) => PPCard(
-          onTap: onTap,
-          semanticLabel: title,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            PPIconBox(icon, background: Colors.transparent, color: color),
-            const SizedBox(height: 12),
-            Text(title, style: PPText.h4.copyWith(color: c.ink)),
-            const SizedBox(height: 4),
-            DefaultTextStyle(style: PPText.xs.copyWith(color: c.muted), maxLines: 2, overflow: TextOverflow.ellipsis, child: sub),
-          ]),
-        );
-
     return Column(children: [
-      PPCard(
-        onTap: () => Navigator.pushNamed(context, Routes.weight),
-        semanticLabel: 'Weight',
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                switch (status) { 'ok' => 'Weight · in healthy range', 'above' => 'Weight · above target', 'below' => 'Weight · below target', _ => 'Weight' },
-                style: PPText.xs.copyWith(color: c.muted),
-              ),
-              const SizedBox(height: 4),
-              fmt == null
-                  ? Text('Not weighed yet', style: PPText.h4.copyWith(color: c.ink))
-                  : Text.rich(TextSpan(children: [
-                      TextSpan(text: fmt[0], style: PPText.number(34, color: c.ink)),
-                      TextSpan(text: ' ${fmt[1]}', style: PPText.number(16, color: c.muted)),
-                    ])),
-              if (change != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(change, style: PPText.xs.copyWith(color: c.muted))),
-            ]),
-          ),
-          Sparkline(values: spark, color: c.moss),
-        ]),
-      ),
-      const SizedBox(height: 10),
-      IntrinsicHeight(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: tile(PPIcons.pill, c.clay, 'Medicines', Text(medLine()), () => open(Routes.medicine, meds.firstOrNull?.id))),
-          const SizedBox(width: 10),
-          Expanded(child: tile(PPIcons.syringe, c.sky, 'Vaccines', Text(vaxLine()), () => open(Routes.vaccine, vax.firstOrNull?.id))),
-        ]),
-      ),
-      const SizedBox(height: 10),
-      IntrinsicHeight(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: tile(PPIcons.doc, c.ink, 'Documents', Text(docLine), () => open(Routes.document, docs.firstOrNull?.id))),
-          const SizedBox(width: 10),
-          Expanded(
-            child: tile(
-              PPIcons.bell,
-              c.amber,
-              'Reminders',
-              Text.rich(TextSpan(children: [
-                if (overdue > 0) TextSpan(text: '$overdue overdue', style: TextStyle(color: c.amber, fontWeight: FontWeight.w700)),
-                if (overdue > 0) const TextSpan(text: ' · '),
-                TextSpan(text: coming == 0 && overdue == 0 ? 'Nothing coming up' : '$coming coming'),
-              ])),
-              () => open(Routes.reminders),
-            ),
-          ),
-        ]),
-      ),
+      _WeightCard(pet: pet, compact: true),
+      const SizedBox(height: 12),
+      HGroup(children: [
+        HRow(icon: PPLineIcons.pill, title: 'Medicines', subtitle: medLine(), onTap: () => open(Routes.medicine, meds.firstOrNull?.id)),
+        HRow(
+          icon: PPLineIcons.syringe,
+          title: 'Vaccines',
+          subtitle: vaxLine(),
+          end: vaxLate > 0 ? '$vaxLate overdue' : null,
+          endColor: vaxLate > 0 ? c.clay : null,
+          onTap: () => open(Routes.vaccine, vax.firstOrNull?.id),
+        ),
+        HRow(icon: PPLineIcons.doc, title: 'Documents', subtitle: docLine, onTap: () => open(Routes.document, docs.firstOrNull?.id)),
+        HRow(
+          icon: PPLineIcons.bell,
+          title: 'Reminders',
+          subtitle: coming == 0 ? 'Nothing coming up' : '$coming coming',
+          end: overdue > 0 ? '$overdue overdue' : null,
+          endColor: overdue > 0 ? c.clay : null,
+          onTap: () => open(Routes.reminders),
+        ),
+      ]),
     ]);
   }
 }
 
 // ----------------------------------------------------------------------------- Records view
 
+/// Weight card: label, number with its unit, a change tag from the real weigh-ins and the weight line.
+/// [compact] (Today) shows the last ~3 months; the Records view shows 6 months and the healthy range.
 class _WeightCard extends StatelessWidget {
-  const _WeightCard({required this.pet});
+  const _WeightCard({required this.pet, this.compact = false});
   final Pet pet;
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     final app = context.app;
     final h = app.health;
     final unit = app.account.weightUnit;
+    final weights = h.weights(pet.id);
     final kg = h.latestWeight(pet.id) ?? pet.weightKg;
+    final status = weightStatus(h, pet.id);
     final fmt = kg == null ? null : Fmt.weight(kg, unit).split(' ');
-    return PPCard(
+
+    // change since about a month ago
+    final since = DateTime.now().subtract(const Duration(days: 30));
+    final base = weights.where((w) => !w.date.isAfter(since)).lastOrNull ?? weights.firstOrNull;
+    String? change;
+    if (base != null && kg != null && weights.length > 1) {
+      final d = Fmt.fromKg(kg - base.kg, unit);
+      change = d.abs() < .05 ? 'Steady since ${Fmt.date(base.date)}' : '${d > 0 ? '+' : '−'}${d.abs().toStringAsFixed(1)} $unit since ${Fmt.date(base.date)}';
+    }
+
+    var pts = weightPoints(h, pet.id, unit, days: compact ? 100 : 190);
+    if (pts.length < 2) pts = weightPoints(h, pet.id, unit);
+    final target = targetInUnit(h, pet.id, unit);
+    String n(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
+    return HCard(
       onTap: () => Navigator.pushNamed(context, Routes.weight),
-      semanticLabel: 'Weight history',
-      padding: const EdgeInsets.fromLTRB(16, 16, 14, 10),
+      semanticLabel: compact ? 'Weight' : 'Weight history',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          switch (status) { 'ok' => 'Weight · in healthy range', 'above' => 'Weight · above target', 'below' => 'Weight · below target', _ => 'Weight' },
+          style: PPText.text(14, weight: 400, color: c.muted),
+        ),
+        const SizedBox(height: 4),
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Weight', style: PPText.xs.copyWith(color: c.muted)),
-              const SizedBox(height: 4),
-              fmt == null
-                  ? Text('Not weighed yet', style: PPText.h4.copyWith(color: c.ink))
-                  : Text.rich(TextSpan(children: [
-                      TextSpan(text: fmt[0], style: PPText.number(34, color: c.ink)),
-                      TextSpan(text: ' ${fmt[1]}', style: PPText.number(16, color: c.muted)),
-                    ])),
-            ]),
+            child: fmt == null
+                ? Text('Not weighed yet', style: PPText.text(16, weight: 600, color: c.ink))
+                : Text.rich(TextSpan(children: [
+                    TextSpan(text: fmt[0], style: PPText.number(34, color: c.ink)),
+                    TextSpan(text: ' ${fmt[1]}', style: PPText.text(15, weight: 500, color: c.ink2)),
+                  ])),
           ),
-          ?weightBadge(context, h, pet.id),
+          if (change != null) ...[const SizedBox(width: 8), HTag(change, tone: status == 'ok' ? 'good' : null)],
         ]),
         const SizedBox(height: 12),
-        WeightChart(points: weightPoints(h, pet.id, unit, days: 90), unit: unit, target: targetInUnit(h, pet.id, unit), height: 130),
+        WeightTrend(points: pts, unit: unit, target: target, height: compact ? 90 : 120),
+        if (!compact && target != null) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            Container(width: 10, height: 10, decoration: BoxDecoration(color: c.mossT, borderRadius: BorderRadius.circular(3))),
+            const SizedBox(width: 6),
+            Text('Healthy range ${n(target.$1)}–${n(target.$2)} $unit', style: PPText.text(12.5, weight: 400, color: c.muted).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+          ]),
+        ],
       ]),
     );
   }
@@ -571,12 +554,12 @@ class _RoutineGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pp;
     final tasks = context.app.health.careTasks(pet.id);
-    if (tasks.isEmpty) return const PPCard(child: PPEmpty('No daily tasks yet. Tap Edit list to add some.'));
-    return PPGroup(children: [
+    if (tasks.isEmpty) return const HCard(child: PPEmpty('No daily tasks yet. Tap Edit list to add some'));
+    return HGroup(children: [
       for (final t in tasks)
         HealthRow(
           icon: t.icon,
-          iconColor: t.done ? c.moss : c.ink,
+          iconColor: t.done ? c.moss : c.muted,
           title: t.label,
           titleStyle: PPText.text(15, weight: 600, color: t.done ? c.muted : c.ink).copyWith(decoration: t.done ? TextDecoration.lineThrough : null, decorationColor: c.muted),
           subtitle: t.time == null ? 'Any time' : fmtHm(t.time),
@@ -608,7 +591,7 @@ class _Tick extends StatelessWidget {
             width: 30,
             height: 30,
             decoration: BoxDecoration(color: done ? c.moss : Colors.transparent, shape: BoxShape.circle, border: done ? null : Border.all(color: c.line2, width: 1.5)),
-            child: done ? const Center(child: PPIcon(PPIcons.check, size: 16, color: Colors.white)) : null,
+            child: done ? Center(child: PPIcon(PPLineIcons.check, size: 16, color: c.surface)) : null,
           ),
         ),
       ),
@@ -623,9 +606,9 @@ class _MedicinesGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pp;
     final meds = context.app.health.medicinesFor(pet.id);
-    if (meds.isEmpty) return const PPCard(child: PPEmpty('No medicines right now.'));
+    if (meds.isEmpty) return const HCard(child: PPEmpty('No medicines right now'));
     final now = DateTime.now();
-    return PPGroup(children: [
+    return HGroup(children: [
       for (final m in meds)
         Builder(builder: (context) {
           final due = m.dosesOn(now), given = m.givenOn(now);
@@ -635,10 +618,10 @@ class _MedicinesGroup extends StatelessWidget {
             trailing = PPTap(
               semanticLabel: 'Given. Tap to undo',
               onTap: () => context.appRead.health.giveDose(m, undo: true),
-              child: PPBadge('Given', icon: PPIcons.check, background: c.mossT, color: c.moss),
+              child: const Align(widthFactor: 1, heightFactor: 1, child: HTag('Given', tone: 'good')),
             );
           } else if (due > 0) {
-            trailing = PPPillButton(next != null && next.hour >= 17 ? 'Tonight' : 'Give', icon: PPIcons.check, height: 32, background: c.surface, onTap: () {
+            trailing = HSmallButton(next != null && next.hour >= 17 ? 'Tonight' : 'Give', icon: PPLineIcons.check, onTap: () {
               context.appRead.health.giveDose(m);
               toastPP(context, '${m.name} marked as given');
             });
@@ -646,8 +629,8 @@ class _MedicinesGroup extends StatelessWidget {
             trailing = Text(next == null ? 'As needed' : Fmt.date(next), style: PPText.text(13, color: c.muted));
           }
           return HealthRow(
-            icon: PPIcons.pill,
-            iconColor: c.clay,
+            icon: PPLineIcons.pill,
+            iconColor: c.muted,
             onTap: () => Navigator.pushNamed(context, Routes.medicine, arguments: m.id),
             title: m.name,
             subtitle: [m.scheduleLabel, if (m.supply != null) '${m.supply} left', if (m.end != null) 'until ${Fmt.date(m.end!)}'].join(' · '),
@@ -665,12 +648,12 @@ class _VaccinesGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pp;
     final list = context.app.health.vaccinesFor(pet.id);
-    if (list.isEmpty) return const PPCard(child: PPEmpty('No vaccines recorded yet.'));
-    return PPGroup(children: [
+    if (list.isEmpty) return const HCard(child: PPEmpty('No vaccines recorded yet'));
+    return HGroup(children: [
       for (final v in list)
         HealthRow(
-          icon: PPIcons.syringe,
-          iconColor: c.sky,
+          icon: PPLineIcons.syringe,
+          iconColor: c.muted,
           onTap: () => Navigator.pushNamed(context, Routes.vaccine, arguments: v.id),
           title: v.name,
           subtitle: switch (v.status) {
@@ -679,9 +662,9 @@ class _VaccinesGroup extends StatelessWidget {
             _ => 'Valid until ${Fmt.monthName(v.due.month)} ${v.due.year}',
           },
           trailing: switch (v.status) {
-            'overdue' => PPBadge.urgent(context, 'Overdue'),
-            'soon' => PPBadge.warn(context, dueLabel(v.daysLeft)),
-            _ => PPBadge.ok(context, 'Up to date'),
+            'overdue' => const HTag('Overdue', tone: 'late'),
+            'soon' => HTag(dueLabel(v.daysLeft), tone: 'watch'),
+            _ => const HTag('Up to date', tone: 'good'),
           },
         ),
     ]);
@@ -695,12 +678,12 @@ class _DocumentsGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pp;
     final list = context.app.health.documentsFor(pet.id);
-    if (list.isEmpty) return const PPCard(child: PPEmpty('Keep health papers, certificates and notes here.'));
-    return PPGroup(children: [
+    if (list.isEmpty) return const HCard(child: PPEmpty('Keep health papers, certificates and notes here'));
+    return HGroup(children: [
       for (final d in list)
         HealthRow(
-          icon: d.kind == 'photo' ? PPIcons.image : PPIcons.doc,
-          iconColor: c.ink,
+          icon: d.kind == 'photo' ? PPLineIcons.image : PPLineIcons.doc,
+          iconColor: c.muted,
           chevron: true,
           onTap: () => Navigator.pushNamed(context, Routes.document, arguments: d.id),
           title: d.title,
@@ -722,22 +705,23 @@ class _HistoryGroup extends StatelessWidget {
     final week = logs.where((l) => Fmt.daysUntil(l.date) > -7).length;
     final rem = h.remindersFor(pet.id);
     final overdue = rem.where((r) => r.overdue).length;
-    return PPGroup(children: [
+    return HGroup(children: [
       HealthRow(
-        icon: PPIcons.history,
-        iconColor: c.ink,
+        icon: PPLineIcons.history,
+        iconColor: c.muted,
         chevron: true,
         onTap: () => Navigator.pushNamed(context, Routes.healthLog),
         title: 'Check-ins',
         subtitle: logs.isEmpty ? 'No check-ins yet' : '$week of the last 7 days logged',
       ),
       HealthRow(
-        icon: PPIcons.bell,
-        iconColor: c.amber,
+        icon: PPLineIcons.bell,
+        iconColor: c.muted,
         chevron: true,
         onTap: () => Navigator.pushNamed(context, Routes.reminders),
         title: 'Reminders',
-        subtitle: [if (overdue > 0) '$overdue overdue', '${rem.length - overdue} coming'].join(' · '),
+        subtitle: rem.length - overdue == 0 ? 'Nothing coming up' : '${rem.length - overdue} coming',
+        trailing: overdue > 0 ? Text('$overdue overdue', style: PPText.text(14, weight: 600, color: c.clay)) : null,
       ),
     ]);
   }

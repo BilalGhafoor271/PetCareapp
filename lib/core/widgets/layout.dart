@@ -247,8 +247,25 @@ void disposeAfterSheet(List<TextEditingController> controllers) {
   });
 }
 
-void toastPP(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
+void toastPP(BuildContext context, String message) => snackPP(context, message, duration: const Duration(seconds: 2));
+
+/// A short message at the bottom. It always hides by itself (a message with a button would
+/// otherwise stay forever), can be swiped sideways or tapped away, and on the tab pages it sits
+/// above the tab bar so it never blocks changing page.
+void snackPP(BuildContext? context, String message,
+    {String? action, VoidCallback? onAction, bool? aboveTabs, Duration duration = const Duration(seconds: 3), ScaffoldMessengerState? messenger}) {
+  final m = messenger ?? (context == null ? null : ScaffoldMessenger.maybeOf(context));
+  if (m == null) return;
+  // the tab pages live in the first route; pushed pages and sheets have no tab bar under them
+  final tabs = aboveTabs ?? (context != null && (ModalRoute.of(context)?.isFirst ?? false));
+  m
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 2)));
+    ..showSnackBar(SnackBar(
+      content: GestureDetector(behavior: HitTestBehavior.opaque, onTap: m.hideCurrentSnackBar, child: Text(message)),
+      duration: duration,
+      persist: false,
+      dismissDirection: DismissDirection.horizontal,
+      margin: EdgeInsets.fromLTRB(16, 0, 16, tabs ? 106 : 16),
+      action: action == null ? null : SnackBarAction(label: action, onPressed: onAction ?? () {}),
+    ));
 }

@@ -50,9 +50,13 @@ dependencies:
   archive: ^4.7.1
   web: ^1.1.2
   cross_file: any
-
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  flutter_onnxruntime: ^1.10.0
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
@@ -74,6 +78,7 @@ flutter:
     - assets/brand/
     - assets/pets/
     - assets/people/
+    - assets/models/
 
   fonts:
     - family: Bricolage

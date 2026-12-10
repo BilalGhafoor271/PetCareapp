@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:latlong2/latlong.dart' show LatLng;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/avatar/avatar_spec.dart';
@@ -10,6 +12,8 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../community_store.dart';
 import '../widgets/common.dart';
+import '../widgets/pet_map.dart';
+import '../../../core/line_icons.dart';
 
 /// A lost or found report. Args: String lostId.
 class LostDetailScreen extends StatelessWidget {
@@ -50,6 +54,7 @@ class LostDetailScreen extends StatelessWidget {
     final text = where.text.trim();
     disposeAfterSheet([where]);
     if (ok != true || text.isEmpty || !context.mounted) return;
+    if (!await CommunitySafety.check(context, text) || !context.mounted) return;
     final app = context.appRead;
     final store = app.community;
     store.addSighting(l.id, text, app.account.firstName);
@@ -75,7 +80,9 @@ class LostDetailScreen extends StatelessWidget {
     if (ok == true && context.mounted) {
       if (area.text.trim().isEmpty) {
         toastPP(context, 'Please add where');
-      } else {
+      } else if (!await CommunitySafety.check(context, '${area.text} ${desc.text}')) {
+        // not saved
+      } else if (context.mounted) {
         context.appRead.community.updateLost(l.id, area: area.text, desc: desc.text);
         toastPP(context, 'Saved');
       }
@@ -151,6 +158,7 @@ class LostDetailScreen extends StatelessWidget {
             ),
           ]),
         ),
+        _SpotCard(l: l),
         PPCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (l.desc.isNotEmpty) ...[Text(l.desc, style: PPText.p.copyWith(color: c.ink)), const SizedBox(height: 12)],
@@ -217,7 +225,15 @@ class LostDetailScreen extends StatelessWidget {
             }
           })
         else
-          Padding(padding: const EdgeInsets.only(top: 6), child: PPLink('Report this post', onTap: () => showReportSheet(context, kind: 'lost', ref: l.id))),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(alignment: WrapAlignment.center, spacing: 20, children: [
+              PPLink('Report this post', onTap: () => showReportSheet(context, kind: 'lost', ref: l.id, by: l.by)),
+              PPLink('Block $first', onTap: () async {
+                if (await CommunitySafety.block(context, l.by) && context.mounted) Navigator.pop(context);
+              }),
+            ]),
+          ),
       ],
     );
   }
@@ -238,6 +254,8 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
   final _name = TextEditingController();
   final _area = TextEditingController();
   final _desc = TextEditingController();
+  final _map = PetMapController();
+  LatLng? _at; // the pin: where they were last seen / found
   bool _init = false;
 
   @override
@@ -248,6 +266,19 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
     final app = context.appRead;
     _kind = routeArg(context) == 'found' ? 'found' : 'lost';
     _petId = app.pets.active?.id;
+    _at = mapCentre(app);
+    // start the pin where the phone is (asks for location while using the app, once)
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final here = await locateMe(context);
+      if (here != null && mounted) {
+        setState(() => _at = here);
+        try {
+          _map.move(here, 16);
+        } catch (_) {
+          // the map isn't on screen yet
+        }
+      }
+    });
   }
 
   @override
@@ -255,15 +286,17 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
     for (final t in [_name, _area, _desc]) {
       t.dispose();
     }
+    _map.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    final app = context.appRead;
+  Future<void> _submit() async {
     final lost = _kind == 'lost';
-    final pet = lost ? app.pets.byId(_petId) : null;
+    final pet = lost ? context.appRead.pets.byId(_petId) : null;
     if (lost && pet == null) return toastPP(context, 'Choose which pet is lost');
     if (_area.text.trim().isEmpty) return toastPP(context, lost ? 'Add where you last saw them' : 'Add where you found them');
+    if (!await CommunitySafety.check(context, '${_name.text} ${_area.text} ${_desc.text}') || !mounted) return;
+    final app = context.appRead;
     final desc = _desc.text.trim().isNotEmpty
         ? _desc.text.trim()
         : lost
@@ -288,10 +321,51 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
       avatar: lost ? pet!.avatar : AvatarSpec.forSpecies(_species).copyWith(acc: 'none', mood: 'calm'),
       petId: pet?.id,
       photo: lost ? null : _photo,
+      lat: _at?.latitude,
+      lng: _at?.longitude,
+      distKm: _at == null ? 0 : CommunityStore.kmBetween(mapCentre(app).latitude, mapCentre(app).longitude, _at!.latitude, _at!.longitude),
     );
     toastPP(context, 'Posted. Now share it so people nearby see it.');
     Navigator.pushReplacementNamed(context, Routes.lostDetail, arguments: l.id);
   }
+
+  /// A real map with a pin fixed in the middle: drag the map so the pin is on the spot.
+  Widget _picker(PPColors c) => Container(
+        height: 190,
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: c.line)),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(children: [
+          Positioned.fill(
+            child: PetMap(
+              centre: _at ?? mapCentre(context.appRead),
+              zoom: 16,
+              controller: _map,
+              onMoved: (p) => _at = p,
+            ),
+          ),
+          IgnorePointer(
+            child: Align(
+              alignment: Alignment.center,
+              child: Transform.translate(offset: const Offset(0, -17), child: PPIcon(PPIcons.pin, size: 36, color: _kind == 'lost' ? c.clay : c.moss)),
+            ),
+          ),
+          Positioned(
+            right: 10,
+            bottom: 10,
+            child: MapButton(
+              icon: PPLineIcons.nav,
+              label: 'Use my location',
+              onTap: () async {
+                final here = await locateMe(context);
+                if (!mounted) return;
+                if (here == null) return toastPP(context, 'Turn on location for Petlee in Settings');
+                _at = here;
+                _map.move(here, 16);
+              },
+            ),
+          ),
+        ]),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -353,16 +427,8 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
                 ),
             ],
           ),
-          label('Last seen where?'),
-          Container(
-            height: 120,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: c.line)),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(children: [
-              const Positioned.fill(child: MapArt()),
-              Align(alignment: const Alignment(0, -.12), child: Transform.translate(offset: const Offset(0, -17), child: PPIcon(PPIcons.pin, size: 34, color: c.clay))),
-            ]),
-          ),
+          label('Last seen where?', 'Move the map to the spot'),
+          _picker(c),
           const SizedBox(height: 8),
           PPField(controller: _area, icon: PPIcons.pin, hint: 'e.g. Maple Street park, near the gate'),
           label('Description'),
@@ -393,7 +459,9 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
           ),
           label('Name on the tag', 'If any'),
           PPField(controller: _name, hint: 'Leave empty if unknown'),
-          label('Found where?'),
+          label('Found where?', 'Move the map to the spot'),
+          _picker(c),
+          const SizedBox(height: 8),
           PPField(controller: _area, icon: PPIcons.pin, hint: 'e.g. Maple Street park, near the gate'),
           label('Description'),
           PPField(controller: _desc, maxLines: 4, hint: 'Colour, collar, where they are now'),
@@ -401,6 +469,138 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
         const SizedBox(height: 12),
         Text('People reply to you in Petlee messages. Your phone number is never shown.', style: PPText.xs.copyWith(color: c.muted)),
       ],
+    );
+  }
+}
+
+/// Where the pet was last seen (or found), on a real map, with Google Maps for directions.
+class _SpotCard extends StatelessWidget {
+  const _SpotCard({required this.l});
+  final LostPet l;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final centre = mapCentre(context.app);
+    final at = spotOf(l, centre);
+    final ring = l.isLost ? c.clay : c.moss;
+    return Container(
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: c.line)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 170,
+          child: PetMap(
+            centre: at,
+            zoom: 15,
+            me: l.mine ? null : centre,
+            rings: [MapRing(at, 250, ring)],
+            pins: [MapPin(l, at)],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+          child: Row(children: [
+            Expanded(
+              child: Text(l.isLost ? 'Last seen here' : 'Found here', style: PPText.text(13.5, weight: 500, color: c.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            PPButton('Open in Google Maps', kind: PPButtonKind.outline, icon: PPLineIcons.nav, height: 38, expand: false, fontSize: 13, onTap: () => PetMap.openInGoogleMaps(at.latitude, at.longitude)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The big Lost & found map: every open post around you.
+class LostMapScreen extends StatefulWidget {
+  const LostMapScreen({super.key});
+  @override
+  State<LostMapScreen> createState() => _LostMapScreenState();
+}
+
+class _LostMapScreenState extends State<LostMapScreen> {
+  final _map = PetMapController();
+  String _filter = 'all';
+
+  @override
+  void dispose() {
+    _map.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final app = context.app;
+    final centre = mapCentre(app);
+    final items = app.community.openLost(filter: _filter);
+    return Scaffold(
+      backgroundColor: c.ground,
+      body: Stack(fit: StackFit.expand, children: [
+        Positioned.fill(
+          child: PetMap(
+            centre: centre,
+            zoom: 14,
+            controller: _map,
+            me: centre,
+            pins: [for (final l in items) MapPin(l, spotOf(l, centre), size: 50, onTap: () => Navigator.pushNamed(context, Routes.lostDetail, arguments: l.id))],
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  PPIconButton(PPIcons.back, label: 'Back', onTap: () => Navigator.maybePop(context)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      height: 42,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.centerLeft,
+                      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line2)),
+                      child: Text(
+                        items.isEmpty ? 'No pets reported nearby' : '${items.length} ${items.length == 1 ? 'pet' : 'pets'} near you',
+                        style: PPText.text(14.5, weight: 600, color: c.ink),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  MapButton(
+                    icon: PPLineIcons.nav,
+                    label: 'Back to me',
+                    onTap: () async {
+                      _map.move(centre, 14); // straight back to where the pets are
+                      final here = await locateMe(context);
+                      if (here != null && mounted) _map.move(here, 14);
+                    },
+                  ),
+                ]),
+                const SizedBox(height: 10),
+                Row(children: [
+                  for (final (k, n) in const [('all', 'All'), ('lost', 'Lost'), ('found', 'Found')]) ...[
+                    PPChip(n, selected: _filter == k, expand: false, onTap: () => setState(() => _filter = k)),
+                    const SizedBox(width: 6),
+                  ],
+                ]),
+              ]),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: 16 + MediaQuery.paddingOf(context).bottom,
+          child: PPButton('Report a lost or found pet', icon: PPLineIcons.plus, onTap: () => Navigator.pushNamed(context, Routes.reportLost, arguments: 'lost')),
+        ),
+      ]),
     );
   }
 }

@@ -5,6 +5,7 @@ import 'core/routes.dart';
 import 'core/theme/colors.dart';
 import 'core/theme/theme.dart';
 import 'data/app_services.dart';
+import 'data/reminder_alerts.dart';
 import 'features/account/account_routes.dart';
 import 'features/ai/ai_routes.dart';
 import 'features/community/community_routes.dart';
@@ -34,6 +35,7 @@ class PetleeApp extends StatelessWidget {
         final theme = context.app.account.theme;
         return MaterialApp(
           title: 'Petlee',
+          scaffoldMessengerKey: petleeMessenger,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(PPColors.light),
           darkTheme: buildTheme(PPColors.dark),

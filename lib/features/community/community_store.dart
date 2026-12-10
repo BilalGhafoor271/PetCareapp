@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -98,6 +99,8 @@ class LostPet {
     this.looks = '',
     this.photo,
     this.since,
+    this.lat,
+    this.lng,
   })  : avatar = avatar ?? AvatarSpec.forSpecies(species),
         sightings = sightings ?? [];
 
@@ -108,7 +111,7 @@ class LostPet {
   String area;
   final DateTime when;
   String desc;
-  final double distKm;
+  double distKm;
   final String by;
   String phone;
   final AvatarSpec avatar;
@@ -119,6 +122,7 @@ class LostPet {
   final String looks; // short description for lists: "ginger cat"
   final String? photo; // a photo on this phone (own found reports)
   final int? since; // year the poster joined
+  double? lat, lng; // where it was last seen / found (own posts); sample posts are placed around you
 
   /// "Luna · ginger cat", or just the name.
   String get title => looks.isEmpty ? name : '$name · $looks';
@@ -130,12 +134,14 @@ class LostPet {
         'id': id, 'kind': kind, 'name': name, 'species': species, 'area': area, 'when': when.toIso8601String(), 'desc': desc, 'distKm': distKm,
         'by': by, 'phone': phone, 'avatar': avatar.toJson(), 'status': status, 'petId': petId, 'mine': mine, 'sightings': sightings.map((s) => s.toJson()).toList(),
         if (looks.isNotEmpty) 'looks': looks, if (photo != null) 'photo': photo, if (since != null) 'since': since,
+        if (lat != null) 'lat': lat, if (lng != null) 'lng': lng,
       };
   factory LostPet.fromJson(Map<String, dynamic> j) => LostPet(
         id: j['id'], kind: j['kind'] ?? 'lost', name: j['name'] ?? '', species: j['species'] ?? 'dog', area: j['area'] ?? '', when: _d(j['when']), desc: j['desc'] ?? '',
         distKm: (j['distKm'] as num?)?.toDouble() ?? 0.5, by: j['by'] ?? '', phone: j['phone'] ?? '', avatar: _av(j['avatar']), status: j['status'] ?? 'open',
         petId: j['petId'], mine: j['mine'] ?? false, sightings: _maps(j['sightings']).map(Reply.fromJson).toList(),
         looks: j['looks'] ?? '', photo: j['photo'] as String?, since: j['since'] as int?,
+        lat: (j['lat'] as num?)?.toDouble(), lng: (j['lng'] as num?)?.toDouble(),
       );
 }
 
@@ -249,7 +255,7 @@ class MsgThread {
 
 class ContentReport {
   ContentReport({required this.id, required this.kind, required this.ref, required this.why, this.note = '', required this.t});
-  final String id, kind, ref, why, note; // kind: 'post' | 'lost' | 'adopt' | 'thread'
+  final String id, kind, ref, why, note; // kind: 'post' | 'reply' | 'lost' | 'adopt' | 'breed' | 'thread' | 'msg'
   final DateTime t;
   Map<String, dynamic> toJson() => {'id': id, 'kind': kind, 'ref': ref, 'why': why, 'note': note, 't': t.toIso8601String()};
   factory ContentReport.fromJson(Map<String, dynamic> j) => ContentReport(id: j['id'], kind: j['kind'] ?? '', ref: j['ref'] ?? '', why: j['why'] ?? '', note: j['note'] ?? '', t: _d(j['t']));
@@ -289,12 +295,25 @@ class CommunityStore extends Repo {
   final List<ContentReport> reports = [];
   final Map<String, PetTag> tags = {};
 
+  /// People the user blocked: key (see [personKey]) → the name as shown. Their posts, replies,
+  /// listings and chats are hidden everywhere and they can't be messaged.
+  final Map<String, String> blocked = {};
+
+  /// Things the user reported or hid ('post|id', 'reply|postId|index', 'lost|id', ...): hidden for them.
+  final Set<String> hidden = {};
+
+  /// The user agreed to the community rules (asked once, before the first post, reply or message).
+  bool rulesOk = false;
+
+  /// Last place the map was centred on (the phone's location when allowed).
+  double? mapLat, mapLng;
+
 
   // ------------------------------------------------------------------ cross-feature API
 
   /// Open lost & found reports near the user: lost pets first (most urgent), then newest.
   List<LostPet> nearbyLost({int limit = 3}) {
-    final l = lost.where((x) => x.open).toList()
+    final l = lost.where((x) => x.open && showLost(x)).toList()
       ..sort((a, b) {
         if (a.isLost != b.isLost) return a.isLost ? -1 : 1;
         return b.when.compareTo(a.when);
@@ -302,7 +321,7 @@ class CommunityStore extends Repo {
     return l.take(limit).toList();
   }
 
-  int get unreadMessages => threads.fold(0, (n, t) => n + t.unread);
+  int get unreadMessages => threads.where((t) => !isBlocked(t.peerName)).fold(0, (n, t) => n + t.unread);
 
   // ------------------------------------------------------------------ static content
 
@@ -312,10 +331,10 @@ class CommunityStore extends Repo {
   // ------------------------------------------------------------------ lookups
 
   Room? room(String? id) => rooms.where((r) => r.id == id).firstOrNull;
-  List<Post> roomPosts(String roomId) => posts.where((p) => p.roomId == roomId).toList()..sort((a, b) => b.t.compareTo(a.t));
+  List<Post> roomPosts(String roomId) => posts.where((p) => p.roomId == roomId && showPost(p)).toList()..sort((a, b) => b.t.compareTo(a.t));
   List<Post> popular({int limit = 3}) {
     // The newest posts, ranked by likes and replies.
-    final recent = (posts.toList()..sort((a, b) => b.t.compareTo(a.t))).take(6).toList()
+    final recent = (posts.where(showPost).toList()..sort((a, b) => b.t.compareTo(a.t))).take(6).toList()
       ..sort((a, b) => (b.likeCount + b.replies.length * 2).compareTo(a.likeCount + a.replies.length * 2));
     return recent.take(limit).toList();
   }
@@ -323,13 +342,13 @@ class CommunityStore extends Repo {
   /// Posts from the rooms the user joined, newest first (the Rooms tab feed).
   List<Post> feed({int limit = 4}) {
     final joined = {for (final r in rooms) if (r.joined) r.id};
-    return (posts.where((p) => joined.contains(p.roomId)).toList()..sort((a, b) => b.t.compareTo(a.t))).take(limit).toList();
+    return (posts.where((p) => joined.contains(p.roomId) && showPost(p)).toList()..sort((a, b) => b.t.compareTo(a.t))).take(limit).toList();
   }
 
   Post? post(String id) => posts.where((p) => p.id == id).firstOrNull;
   LostPet? lostById(String? id) => lost.where((l) => l.id == id).firstOrNull;
   List<LostPet> openLost({String filter = 'all'}) {
-    final l = lost.where((x) => x.open && (filter == 'all' || x.kind == filter)).toList()
+    final l = lost.where((x) => x.open && (filter == 'all' || x.kind == filter) && showLost(x)).toList()
       ..sort((a, b) {
         if (a.isLost != b.isLost) return a.isLost ? -1 : 1;
         return a.distKm.compareTo(b.distKm);
@@ -339,7 +358,8 @@ class CommunityStore extends Repo {
 
   AdoptListing? adoptById(String? id) => adopt.where((a) => a.id == id).firstOrNull;
   MsgThread? thread(String? id) => threads.where((t) => t.id == id).firstOrNull;
-  List<MsgThread> get sortedThreads => threads.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
+  List<MsgThread> get sortedThreads => threads.where((t) => !isBlocked(t.peerName)).toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
+  List<AdoptListing> get visibleAdopt => adopt.where((a) => !isBlocked(a.by) && !hidden.contains('adopt|${a.id}')).toList();
   PetTag tagFor(String petId) => tags.putIfAbsent(petId, () {
         final code = (DateTime.now().microsecondsSinceEpoch ^ petId.hashCode).toRadixString(36).toUpperCase();
         return PetTag(code: 'PP-${code.substring(code.length - 4)}');
@@ -398,7 +418,7 @@ class CommunityStore extends Repo {
 
   /// Saves a new report on this phone. A pet that already has an open lost report gets that report back
   /// (no duplicates).
-  LostPet reportLost({required String kind, required String name, required String species, required String area, required String desc, required String by, required String phone, AvatarSpec? avatar, String? petId, String looks = '', String? photo}) {
+  LostPet reportLost({required String kind, required String name, required String species, required String area, required String desc, required String by, required String phone, AvatarSpec? avatar, String? petId, String looks = '', String? photo, double? lat, double? lng, double distKm = 0}) {
     if (kind == 'lost' && petId != null) {
       final open = lostReportFor(petId);
       if (open != null) return open;
@@ -411,7 +431,7 @@ class CommunityStore extends Repo {
       area: area,
       when: DateTime.now(),
       desc: desc,
-      distKm: 0,
+      distKm: distKm,
       by: by,
       phone: phone,
       avatar: avatar,
@@ -419,6 +439,8 @@ class CommunityStore extends Repo {
       mine: true,
       looks: looks,
       photo: photo,
+      lat: lat,
+      lng: lng,
     );
     lost.insert(0, l);
     if (petId != null && kind == 'lost') tagFor(petId).lost = true;
@@ -480,7 +502,7 @@ class CommunityStore extends Repo {
   List<BreedListing> matchesFor({required String species, required String sex, required String breed, bool sameBreed = false}) {
     String norm(String s) => s.toLowerCase().trim();
     bool same(BreedListing b) => breed.isNotEmpty && norm(b.breed) == norm(breed);
-    final l = breeding.where((b) => !b.mine && b.species == species && b.sex != sex && (!sameBreed || same(b))).toList()
+    final l = breeding.where((b) => !b.mine && b.species == species && b.sex != sex && (!sameBreed || same(b)) && !isBlocked(b.by) && !hidden.contains('breed|${b.id}')).toList()
       ..sort((a, b) {
         if (same(a) != same(b)) return same(a) ? -1 : 1;
         return a.distKm.compareTo(b.distKm);
@@ -545,16 +567,88 @@ class CommunityStore extends Repo {
   /// Send a message. It is saved on this phone; nobody answers automatically.
   void send(String threadId, String text, {String? photo}) {
     final t = thread(threadId);
-    if (t == null || (text.trim().isEmpty && photo == null)) return;
+    if (t == null || (text.trim().isEmpty && photo == null) || isBlocked(t.peerName)) return;
     t.msgs.add(Msg(from: 'me', text: text.trim(), t: DateTime.now(), photo: photo));
     save();
   }
 
   // ------------------------------------------------------------------ reports & tags
 
+  /// Report something. It is hidden for the user straight away.
   void report({required String kind, required String ref, required String why, String note = ''}) {
     reports.insert(0, ContentReport(id: newId('rp'), kind: kind, ref: ref, why: why, note: note.trim(), t: DateTime.now()));
+    if (kind != 'person' && kind != 'thread') hidden.add('$kind|$ref');
     save();
+  }
+
+  // ------------------------------------------------------------------ safety: block, hide, rules
+
+  /// "Hira", "Hira (Biscuit)" and "hira" are the same person; "Ayesha R." keeps its initial.
+  static String personKey(String name) => name.replaceAll(RegExp(r'\s*\(.*\)$'), '').trim().toLowerCase();
+
+  bool isBlocked(String name) => name.isNotEmpty && blocked.containsKey(personKey(name));
+
+  void block(String name) {
+    final shown = name.replaceAll(RegExp(r'\s*\(.*\)$'), '').trim();
+    if (shown.isEmpty) return;
+    blocked[personKey(name)] = shown;
+    save();
+  }
+
+  void unblock(String key) {
+    if (blocked.remove(key) != null) save();
+  }
+
+  void hide(String what) {
+    if (hidden.add(what)) save();
+  }
+
+  void acceptRules() {
+    rulesOk = true;
+    save();
+  }
+
+  bool showPost(Post p) => p.mine || (!isBlocked(p.by) && !hidden.contains('post|${p.id}'));
+  bool showLost(LostPet l) => l.mine || (!isBlocked(l.by) && !hidden.contains('lost|${l.id}'));
+
+  /// Replies the user should see (not from blocked people, not reported), with their index in the post.
+  List<(int, Reply)> visibleReplies(Post p) => [
+        for (final (i, r) in p.replies.indexed)
+          if (r.mine || (!isBlocked(r.by) && !hidden.contains('reply|${p.id}|$i'))) (i, r),
+      ];
+
+  // ------------------------------------------------------------------ map
+
+  /// A sensible map centre for each region when the phone's location isn't known yet.
+  static const regionCentres = {
+    'US': (lat: 40.7128, lng: -74.0060), 'UK': (lat: 51.5072, lng: -0.1276), 'CA': (lat: 43.6532, lng: -79.3832),
+    'AU': (lat: -33.8688, lng: 151.2093), 'NZ': (lat: -36.8485, lng: 174.7633), 'IE': (lat: 53.3498, lng: -6.2603),
+    'DE': (lat: 52.5200, lng: 13.4050), 'AE': (lat: 25.2048, lng: 55.2708), 'IN': (lat: 19.0760, lng: 72.8777), 'PK': (lat: 31.5204, lng: 74.3587),
+  };
+
+  void setMapCentre(double lat, double lng) {
+    if (mapLat == lat && mapLng == lng) return;
+    mapLat = lat;
+    mapLng = lng;
+    save();
+  }
+
+  /// Where a post sits on the map: its own pin, or (sample posts) its distance from [centre] in a fixed direction.
+  static ({double lat, double lng}) spotOf(LostPet l, ({double lat, double lng}) centre) {
+    if (l.lat != null && l.lng != null) return (lat: l.lat!, lng: l.lng!);
+    final bearing = (l.id.codeUnits.fold<int>(7, (h, c) => (h * 31 + c) & 0xffff) % 360) * math.pi / 180;
+    final km = l.distKm < .15 ? .15 : l.distKm;
+    final dLat = km / 111.32 * math.cos(bearing);
+    final dLng = km / (111.32 * math.cos(centre.lat * math.pi / 180)) * math.sin(bearing);
+    return (lat: centre.lat + dLat, lng: centre.lng + dLng);
+  }
+
+  /// Straight-line distance in km.
+  static double kmBetween(double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371.0;
+    final dLat = (lat2 - lat1) * math.pi / 180, dLng = (lng2 - lng1) * math.pi / 180;
+    final a = math.pow(math.sin(dLat / 2), 2) + math.cos(lat1 * math.pi / 180) * math.cos(lat2 * math.pi / 180) * math.pow(math.sin(dLng / 2), 2);
+    return 2 * r * math.asin(math.sqrt(a));
   }
 
   bool reported(String kind, String ref) => reports.any((r) => r.kind == kind && r.ref == ref);
@@ -611,6 +705,10 @@ class CommunityStore extends Repo {
     threads.clear();
     reports.clear();
     tags.clear();
+    blocked.clear();
+    hidden.clear();
+    rulesOk = false;
+    mapLat = mapLng = null;
   }
 
   @override
@@ -623,6 +721,11 @@ class CommunityStore extends Repo {
         'threads': threads.map((x) => x.toJson()).toList(),
         'reports': reports.map((x) => x.toJson()).toList(),
         'tags': tags.map((k, v) => MapEntry(k, v.toJson())),
+        'blocked': blocked,
+        'hidden': hidden.toList(),
+        'rulesOk': rulesOk,
+        if (mapLat != null) 'mapLat': mapLat,
+        if (mapLng != null) 'mapLng': mapLng,
       };
 
   @override
@@ -635,6 +738,11 @@ class CommunityStore extends Repo {
     threads.addAll(_maps(j['threads']).map(MsgThread.fromJson));
     reports.addAll(_maps(j['reports']).map(ContentReport.fromJson));
     ((j['tags'] as Map?) ?? const {}).forEach((k, v) => tags[k as String] = PetTag.fromJson((v as Map).cast<String, dynamic>()));
+    ((j['blocked'] as Map?) ?? const {}).forEach((k, v) => blocked[k as String] = '$v');
+    hidden.addAll(((j['hidden'] as List?) ?? const []).map((e) => '$e'));
+    rulesOk = j['rulesOk'] ?? false;
+    mapLat = (j['mapLat'] as num?)?.toDouble();
+    mapLng = (j['mapLng'] as num?)?.toDouble();
   }
 
   /// The shared neighbourhood is always there, even for brand-new accounts with nothing saved yet.

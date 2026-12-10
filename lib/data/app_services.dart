@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engine/symptom_engine.dart';
@@ -49,6 +51,29 @@ class AppServices {
     for (final s in stores) {
       await s.attach(prefs, currentAccount.isEmpty ? 'guest' : currentAccount);
     }
+    await _relinkPetPhotos();
+  }
+
+  /// iOS moves the app's folder on every update or reinstall, so a saved full path to a pet photo
+  /// stops working. Point each photo back into this run's pet_photos folder (same file name).
+  Future<void> _relinkPetPhotos() async {
+    String? docs;
+    var changed = false;
+    for (final p in pets.pets) {
+      final path = p.photoPath;
+      if (path == null || path.startsWith('asset:') || !path.contains('/pet_photos/') || File(path).existsSync()) continue;
+      try {
+        docs ??= (await getApplicationDocumentsDirectory()).path;
+      } catch (_) {
+        return; // no documents folder (tests)
+      }
+      final moved = '$docs/pet_photos/${path.split('/').last}';
+      if (moved != path && File(moved).existsSync()) {
+        p.photoPath = moved;
+        changed = true;
+      }
+    }
+    if (changed) pets.update(pets.pets.first);
   }
 
   /// Sign in (email code verified, Apple or Google). Creates the account on first sign-in.

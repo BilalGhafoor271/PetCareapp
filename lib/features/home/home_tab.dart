@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/avatar/pet_avatar.dart';
+import '../../core/avatar/pet_cutout.dart';
 import '../../core/avatar/sample_photos.dart';
 import '../../core/format.dart';
+import '../../core/line_icons.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
@@ -21,7 +23,7 @@ class HomeTab extends StatefulWidget {
   State<HomeTab> createState() => _HomeTabState();
 }
 
-const _petLines = ['Belly rubs, please!', 'Is that a treat in your pocket?', 'Walk time? I already found my leash.', 'You are my favorite human.', 'I did NOT eat the sock. Probably.'];
+const _petLines = ['Belly rubs, please.', 'Is that a treat in your pocket?', 'Walk time? I already found my leash.', 'You are my favorite human.', 'I did NOT eat the sock. Probably.'];
 const _nightLines = ['Zzz… dreaming about squirrels.', 'Goodnight. Big day tomorrow.'];
 const _numWords = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 const _monthsLong = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -114,9 +116,9 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
           ),
         ),
         const Spacer(),
-        PPIconButton(PPIcons.search, label: 'Search', onTap: () => Navigator.pushNamed(context, Routes.search)),
+        PPIconButton(PPLineIcons.search, label: 'Search', square: true, onTap: () => Navigator.pushNamed(context, Routes.search)),
         const SizedBox(width: 10),
-        PPIconButton(PPIcons.bell, label: 'Notifications', badge: app.health.upcoming(pet.id, limit: 1).isNotEmpty || app.community.unreadMessages > 0, onTap: () => Navigator.pushNamed(context, Routes.inbox)),
+        PPIconButton(PPLineIcons.bell, label: 'Notifications', square: true, badge: app.health.upcoming(pet.id, limit: 1).isNotEmpty || app.community.unreadMessages > 0, onTap: () => Navigator.pushNamed(context, Routes.inbox)),
       ]),
     );
   }
@@ -164,70 +166,82 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
     if (_taps > 0) return _petLines[(_taps - 1) % _petLines.length];
     final y = DateTime.now().subtract(const Duration(days: 1));
     final walks = app.health.eventsOn(pet.id, y).where((e) => e.kind == 'walk').length;
-    final hi = 'Hi ${app.account.firstName}!';
-    if (walks >= 2) return "$hi ${_numWords[math.min(walks, 6)]} walks yesterday and I'm still buzzing.";
-    if (walks == 1) return "$hi One walk yesterday. Another one today?";
-    return app.health.wellness(pet.id) >= 60 ? '$hi I feel amazing today.' : '$hi I could use some extra care today.';
+    if (walks >= 2) return "${_numWords[math.min(walks, 6)]} walks yesterday and I'm still buzzing.";
+    if (walks == 1) return 'One walk yesterday. Another one today?';
+    return app.health.wellness(pet.id) >= 60 ? 'I feel great today.' : 'I could use some extra care today.';
   }
 
   Widget _hero(AppServices app, Pet pet, int wellness) {
     const ink = Color(0xFF1F1B16);
     final streak = app.health.streak(pet.id);
     final line = _line(app, pet);
-    return Container(
-      height: 194,
-      decoration: BoxDecoration(color: PPColors.yolk, borderRadius: BorderRadius.circular(28)),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(children: [
-        Positioned(
-          left: 150,
-          right: 0,
-          top: 0,
-          bottom: -26,
-          child: PPTap(
-            onTap: _pet,
-            semanticLabel: 'Pet ${pet.name}',
-            child: HeroPetPhoto(pet: pet, height: 220, mood: _night ? 'sleepy' : 'bright'),
-          ),
-        ),
+    final photo = pet.photoPath;
+    // a see-through sticker (AI cartoon, cut-out or sample pet) rises over the top of the card
+    final popOut = photo != null && (photo.startsWith('asset:') || isCutout(photo));
+    final cardW = MediaQuery.sizeOf(context).width - 40; // PPTabPage has 20 pt side padding
+    final popSize = math.min(222.0, cardW * .62);
+    final hero = PPTap(
+      onTap: _pet,
+      semanticLabel: 'Pet ${pet.name}',
+      child: LivelyPet(key: ValueKey('${pet.id}|$photo'), hops: _taps, child: HeroPetPhoto(pet: pet, height: popOut ? popSize : 220, mood: _night ? 'sleepy' : 'bright')),
+    );
+    return ClipPath(
+      clipper: const OpenTopCardClipper(),
+      child: Container(
+      height: 196,
+      decoration: BoxDecoration(color: PPColors.yolk, borderRadius: BorderRadius.circular(20)),
+      child: Stack(clipBehavior: Clip.none, children: [
+        if (popOut)
+          // the pet's head rises above the card and its side tucks past the right edge; smaller on narrow phones
+          Positioned(right: -14, bottom: -16, width: popSize, height: popSize, child: hero)
+        else
+          Positioned(left: 150, right: 0, top: 0, bottom: -26, child: hero),
         Positioned(
           left: 16,
           top: 16,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 150),
+            constraints: const BoxConstraints(maxWidth: 164),
             child: AnimatedSwitcher(
               duration: PPMotion.reduced(context) ? Duration.zero : const Duration(milliseconds: 260),
               child: Container(
                 key: ValueKey(line),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: const BoxDecoration(
-                  color: Color(0xFFFBF8F3),
-                  borderRadius: BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomRight: Radius.circular(18), bottomLeft: Radius.circular(6)),
+                  color: Color(0xFFFDFBF7),
+                  borderRadius: BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16), bottomRight: Radius.circular(16), bottomLeft: Radius.circular(4)),
                 ),
-                child: Text('“$line”', style: PPText.text(13.5, weight: 500, height: 18.2, color: ink)),
+                child: Text('“$line”', style: PPText.text(14, weight: 400, height: 18.9, color: ink)),
               ),
             ),
           ),
         ),
         Positioned(
-          left: 16,
-          bottom: 16,
-          child: Row(children: [
+          left: 10,
+          bottom: 10,
+          child: Container(
+            // a soft yolk backing keeps the label readable where the pet's sticker reaches under it
+            padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+            decoration: BoxDecoration(color: PPColors.yolk.withValues(alpha: popOut ? .88 : 0), borderRadius: BorderRadius.circular(40)),
+            child: Row(children: [
             WellnessRing(
               value: wellness / 100,
+              size: 52,
+              stroke: 5,
               color: ink,
               track: ink.withValues(alpha: .12),
-              child: Text('$wellness', style: PPText.number(19, weight: 700, color: ink)),
+              child: Text('$wellness', style: PPText.number(17, weight: 600, color: ink)),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Wellness', style: PPText.text(14, weight: 700, color: ink)),
-              Text(streak > 0 ? '$streak-day streak' : 'From your logs', style: PPText.text(12, color: ink.withValues(alpha: .7))),
+              Text('Wellness', style: PPText.text(15, weight: 600, color: ink)),
+              Text(streak > 0 ? '$streak-day streak' : 'From your logs', style: PPText.text(13, color: const Color(0xFF4F4634))),
             ]),
           ]),
+          ),
         ),
         Positioned.fill(child: IgnorePointer(child: _heartsLayer())),
       ]),
+      ),
     );
   }
 

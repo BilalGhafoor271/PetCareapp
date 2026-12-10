@@ -88,7 +88,7 @@ void main() {
     }
     expect(find.text('Call'), findsNothing);
     expect(find.text('Text'), findsNothing);
-    final msg = find.text('Message ${other.by.split(' ').first}');
+    final msg = find.text('Message ${other.by.split(' ').first}', skipOffstage: false); // below the map
     expect(msg, findsOneWidget);
     await tester.ensureVisible(msg);
     await tester.tap(msg);

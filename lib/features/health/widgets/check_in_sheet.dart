@@ -6,6 +6,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/repo.dart';
 import '../health_store.dart';
+import '../../../core/line_icons.dart';
 
 /// A new (unsaved) log for [petId] on [day], or a copy of the saved one.
 DailyLog draftLog(HealthStore h, String petId, DateTime day) =>
@@ -55,9 +56,9 @@ class _CheckInFormState extends State<_CheckInForm> {
         padding: const EdgeInsets.only(bottom: 14),
         child: Row(children: [
           Expanded(child: Text('Vomited', style: PPText.label.copyWith(color: c.ink))),
-          PPIconButton(PPIcons.minus, label: 'Less', background: c.soft, onTap: d.vomit == 0 ? null : () => setState(() => d.vomit--)),
+          PPIconButton(PPLineIcons.minus, label: 'Less', background: c.soft, onTap: d.vomit == 0 ? null : () => setState(() => d.vomit--)),
           SizedBox(width: 56, child: Text(d.vomit == 0 ? 'No' : '${d.vomit}×', textAlign: TextAlign.center, style: PPText.number(20, color: c.ink))),
-          PPIconButton(PPIcons.plus, label: 'More', background: c.soft, onTap: d.vomit >= 9 ? null : () => setState(() => d.vomit++)),
+          PPIconButton(PPLineIcons.plus, label: 'More', background: c.soft, onTap: d.vomit >= 9 ? null : () => setState(() => d.vomit++)),
         ]),
       ),
       Text('Anything you noticed?', style: PPText.label.copyWith(color: c.ink)),

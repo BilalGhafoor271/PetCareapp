@@ -7,6 +7,7 @@ import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
 import '../community_store.dart';
 import '../widgets/common.dart';
+import '../../../core/line_icons.dart';
 
 /// Breeding section of the Community tab (design 33): your pet's status, then possible partners nearby
 /// (same species, opposite sex, same breed first). Contact is only through in-app messages.
@@ -27,7 +28,7 @@ class _BreedSectionState extends State<BreedSection> {
     final c = context.pp;
     final store = widget.store;
     final pet = context.app.pets.active;
-    if (pet == null) return const Padding(padding: EdgeInsets.only(top: 12), child: PPEmpty('Add a pet first to find a breeding partner.'));
+    if (pet == null) return const Padding(padding: EdgeInsets.only(top: 12), child: PPEmpty('Add a pet first to find a breeding partner'));
     final mine = store.myBreedListing(pet.id);
     final blocked = CommunityStore.cannotBreed(name: pet.name, neutered: pet.neutered, ageYears: pet.ageYears);
     final all = store.matchesFor(species: pet.species, sex: pet.sex, breed: pet.breed);
@@ -65,21 +66,20 @@ class _BreedSectionState extends State<BreedSection> {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 12),
-      PPCard(
-        color: mine != null ? c.mossT : c.clayT,
+      CommCard(
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          PPIcon(mine != null ? PPIcons.check : PPIcons.info, size: 20, color: c.ink),
+          Padding(padding: const EdgeInsets.only(top: 1), child: PPIcon(mine != null ? PPLineIcons.check : PPLineIcons.info, size: 20, color: mine != null ? c.moss : c.muted)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: PPText.h4.copyWith(color: c.ink)),
+              Text(title, style: commName(context)),
               const SizedBox(height: 4),
-              Text(text, style: PPText.sm.copyWith(color: c.ink2)),
+              Text(text, style: PPText.text(14, weight: 400, height: 20, color: c.ink2)),
               if (blocked == null) ...[
                 const SizedBox(height: 12),
                 mine != null
-                    ? PPButton('Manage listing', kind: PPButtonKind.outline, height: 44, expand: false, onTap: () => Navigator.pushNamed(context, Routes.breedDetail, arguments: mine.id))
-                    : PPButton('List ${pet.name}', icon: PPIcons.plus, height: 44, expand: false, onTap: () => listPetForBreeding(context, pet)),
+                    ? PPButton('Manage listing', kind: PPButtonKind.outline, height: 44, radius: 14, expand: false, onTap: () => Navigator.pushNamed(context, Routes.breedDetail, arguments: mine.id))
+                    : PPButton('List ${pet.name}', icon: PPLineIcons.plus, height: 44, radius: 14, expand: false, onTap: () => listPetForBreeding(context, pet)),
               ],
             ]),
           ),
@@ -87,17 +87,16 @@ class _BreedSectionState extends State<BreedSection> {
       ),
       Sect('${pet.speciesLabel} $partner near you'),
       EdgeScroll(children: [
-        PPChip('All breeds', selected: _breed.isEmpty, expand: false, onTap: () => setState(() => _breed = '')),
-        for (final b in chips) PPChip(b, selected: _breed == b, expand: false, onTap: () => setState(() => _breed = b)),
+        CommChip('All breeds', selected: _breed.isEmpty, onTap: () => setState(() => _breed = '')),
+        for (final b in chips) CommChip(b, selected: _breed == b, onTap: () => setState(() => _breed = b)),
       ]),
       const SizedBox(height: 12),
-      if (matches.isEmpty) PPEmpty(_breed.isEmpty ? 'No $partner nearby yet.' : 'No $_breed $partner nearby yet. Try All breeds.'),
+      if (matches.isEmpty) PPEmpty(_breed.isEmpty ? 'No $partner nearby yet' : 'No $_breed $partner nearby yet. Try all breeds'),
       for (var i = 0; i < matches.length; i++) ...[
         if (i > 0) const SizedBox(height: 10),
         BreedCard(listing: matches[i], sameBreed: pet.breed.isNotEmpty && matches[i].breed.toLowerCase() == pet.breed.toLowerCase()),
       ],
       const SizedBox(height: 18),
-      const SampleNote(),
     ]);
   }
 }
@@ -111,29 +110,29 @@ class BreedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pp;
     final b = listing;
-    return PPCard(
+    return CommCard(
       padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
       onTap: () => Navigator.pushNamed(context, Routes.breedDetail, arguments: b.id),
       semanticLabel: '${b.name}, ${b.breed}, ${b.sexLabel}',
       child: Row(children: [
-        PetShot(name: b.name, species: b.species, spec: b.avatar, size: 72, radius: 18),
+        PetShot(name: b.name, species: b.species, spec: b.avatar, size: 72, radius: 12),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(b.name, style: PPText.h4.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text([b.breed, if (b.ageLabel.isNotEmpty) b.ageLabel].join(' · '), style: PPText.xs.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(b.name, style: commName(context), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text([b.breed, if (b.ageLabel.isNotEmpty) b.ageLabel].join(' · '), style: commSub(context), maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 6),
             Row(children: [
-              PPIcon(PPIcons.pin, size: 14, color: c.muted),
+              PPIcon(PPLineIcons.pin, size: 14, color: c.muted),
               const SizedBox(width: 6),
-              Expanded(child: Text('${b.area} · ${distLabel(context, b.distKm)}', style: PPText.xs.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              Expanded(child: Text('${b.area} · ${distLabel(context, b.distKm)}', style: commSub(context), maxLines: 1, overflow: TextOverflow.ellipsis)),
             ]),
           ]),
         ),
         const SizedBox(width: 8),
         Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-          PPBadge.plain(context, b.sexLabel),
-          if (sameBreed) ...[const SizedBox(height: 4), PPBadge.ok(context, 'Same breed')],
+          CommTag(b.sexLabel),
+          if (sameBreed) ...[const SizedBox(height: 4), CommTag('Same breed', background: c.mossT, color: c.moss)],
         ]),
       ]),
     );
@@ -166,6 +165,7 @@ Future<void> listPetForBreeding(BuildContext context, Pet pet, {BreedListing? ed
   final text = note.text;
   disposeAfterSheet([note]);
   if (ok != true || !context.mounted) return;
+  if (!await CommunitySafety.check(context, text) || !context.mounted) return;
   final app = context.appRead;
   final store = app.community;
   final ordered = [for (final t in CommunityStore.breedTraits) if (traits.contains(t)) t];
@@ -226,19 +226,19 @@ class BreedDetailScreen extends StatelessWidget {
           ),
         PPGroup(children: [
           PPListRow(leading: PersonPic(name: who, size: 38), title: b.mine ? 'You' : b.by, subtitle: '${b.area} · ${distLabel(context, b.distKm)}'),
-          PPListRow(leading: PPIconBox(PPIcons.paw, background: c.soft, color: c.ink), title: speciesLabel(b.species), subtitle: b.breed.isEmpty ? 'Breed not set' : b.breed),
+          PPListRow(leading: PPIconBox(PPLineIcons.paw, background: c.soft, color: c.ink), title: speciesLabel(b.species), subtitle: b.breed.isEmpty ? 'Breed not set' : b.breed),
         ]),
-        const PPNotice('Before breeding, both pets should be adult, healthy and vaccinated. Meet first in a safe public place, and never pay before meeting.', kind: PPNoticeKind.amber, icon: PPIcons.alert),
+        const PPNotice('Before breeding, both pets should be adult, healthy and vaccinated. Meet first in a safe public place, and never pay before meeting.', kind: PPNoticeKind.amber, icon: PPLineIcons.alert),
         if (b.mine) ...[
-          if (pet != null) PPButton('Edit listing', kind: PPButtonKind.outline, icon: PPIcons.edit, height: 44, onTap: () => listPetForBreeding(context, pet, editing: b)),
-          PPButton('Stop listing', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
+          if (pet != null) PPButton('Edit listing', kind: PPButtonKind.outline, icon: PPLineIcons.edit, height: 44, onTap: () => listPetForBreeding(context, pet, editing: b)),
+          PPButton('Stop listing', kind: PPButtonKind.danger, icon: PPLineIcons.trash, height: 44, onTap: () async {
             if (await confirmPP(context, title: 'Stop listing ${b.name}?', message: 'Other owners won\'t see ${b.name} any more.', confirm: 'Stop listing', danger: true)) {
               store.removeBreeding(b.id);
               if (context.mounted) Navigator.pop(context);
             }
           }),
         ] else
-          Padding(padding: const EdgeInsets.only(top: 6), child: PPLink('Report this listing', onTap: () => showReportSheet(context, kind: 'breed', ref: b.id))),
+          Padding(padding: const EdgeInsets.only(top: 6), child: PPLink('Report this listing', onTap: () => showReportSheet(context, kind: 'breed', ref: b.id, by: b.by))),
       ],
     );
   }

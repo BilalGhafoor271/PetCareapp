@@ -44,6 +44,7 @@ class Routes {
   static const newPost = '/community/post'; // args: String roomId
   static const lostDetail = '/community/lost'; // args: String lostId
   static const reportLost = '/community/report-lost'; // args: 'lost' | 'found'
+  static const lostMap = '/community/lost-map'; // the big Lost & found map
   static const adoptDetail = '/community/adopt'; // args: String adoptId
   static const breedDetail = '/community/breed'; // args: String breedListingId
   static const messages = '/messages';

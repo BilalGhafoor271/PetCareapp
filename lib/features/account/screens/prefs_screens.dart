@@ -2,12 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../../community/widgets/safety.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/format.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
+import '../../../data/reminder_alerts.dart';
+import '../../../data/walk_watch.dart';
 import '../account_local.dart';
 import '../cross.dart';
 import 'settings_screen.dart';
@@ -110,7 +114,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           child: PPGroup(inset: 14, children: [
             _switchRow('Medicines and vaccines', 'On the day they are due', a.notifyReminders, (v) => a.set((s) => s.notifyReminders = v)),
             _switchRow('Daily check-in', 'A 30-second health check every day', a.notifyDailyCheckIn, (v) => a.set((s) => s.notifyDailyCheckIn = v)),
-            _switchRow('Care tasks', 'Walks, meals and water', x('care', false), (v) => _setExtra('care', v)),
+            _switchRow('Meals, walks and water', 'At the times on the daily care list, with a Done button', a.notifyCare, (v) => a.set((s) => s.notifyCare = v)),
             _switchRow('Lost pets near you', 'Within ${miles ? '2 miles' : '3 km'}', a.notifyCommunity, (v) => a.set((s) => s.notifyCommunity = v)),
             _switchRow('Messages', 'Replies and new messages', x('messages', true), (v) => _setExtra('messages', v)),
           ]),
@@ -144,9 +148,76 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             trailing: PPSwitch(value: x('quiet', true), onChanged: (v) => _setExtra('quiet', v)),
           ),
         ),
-        _foot(context, 'Reminders pop up on this phone, even when Petlee is closed. Nothing is sent to a server.'),
+        const SizedBox(height: 10),
+        PPEnter(
+          index: 3,
+          child: _CardRow(
+            title: 'Walk check',
+            subtitle: a.walkCheck ? 'On. When you come home from a walk, we ask if ${_dogName(app)} came too' : 'When you come home from a walk, ask if ${_dogName(app)} came too',
+            onTap: () => _setWalkCheck(context, !a.walkCheck),
+            trailing: PPSwitch(value: a.walkCheck, onChanged: (v) => _setWalkCheck(context, v)),
+          ),
+        ),
+        if (a.walkCheck) ...[
+          const SizedBox(height: 10),
+          _CardRow(
+            title: 'Home',
+            subtitle: 'Saved. Tap to use where you are now',
+            onTap: () => _setHome(context),
+            trailing: PPIcon(PPIcons.chev, size: 16, color: c.muted),
+          ),
+        ],
+        _foot(context, 'Reminders pop up on this phone, even when Petlee is closed. Your location stays on this phone and is never sent anywhere.'),
       ],
     );
+  }
+
+  String _dogName(AppServices app) {
+    final dogs = app.pets.pets.where((p) => app.health.careTasks(p.id).any((t) => t.kind == 'walk')).map((p) => p.name).toList();
+    return dogs.isEmpty ? 'your dog' : dogs.length == 1 ? dogs.first : 'your dogs';
+  }
+
+  /// Walk check on: explain, save this spot as home, ask for location (all the time) and motion.
+  Future<void> _setWalkCheck(BuildContext context, bool on) async {
+    final app = context.appRead;
+    if (!on) {
+      app.account.set((s) => s.walkCheck = false);
+      await ReminderAlerts.syncWalkCheck(app);
+      return;
+    }
+    final ok = await confirmPP(
+      context,
+      title: 'Turn on walk check?',
+      message: 'Petlee saves where you are now as home. When you leave and come back, it checks if you walked and asks if ${_dogName(app)} came too, so walks get logged.\n\nYour phone will ask to use your location all the time and your motion. Both stay on this phone.',
+      confirm: 'I’m at home, turn it on',
+    );
+    if (!ok || !context.mounted) return;
+    await _setHome(context, turnOn: true);
+  }
+
+  Future<void> _setHome(BuildContext context, {bool turnOn = false}) async {
+    final app = context.appRead;
+    final here = await WalkWatch.here();
+    if (!context.mounted) return;
+    if (here == null) {
+      toastPP(context, 'Allow location for Petlee in your phone’s Settings, then try again');
+      return;
+    }
+    app.account.set((s) {
+      s.homeLat = here.lat;
+      s.homeLng = here.lng;
+      if (turnOn) s.walkCheck = true;
+    });
+    final r = await ReminderAlerts.syncWalkCheck(app);
+    if (!context.mounted) return;
+    if (r == 'ok') {
+      toastPP(context, turnOn ? 'Walk check is on' : 'Home updated');
+    } else {
+      app.account.set((s) => s.walkCheck = false);
+      await ReminderAlerts.syncWalkCheck(app);
+      if (!context.mounted) return;
+      toastPP(context, r == 'denied' ? 'Set Petlee’s location to “Always” in your phone’s Settings to use walk check' : 'Walk check isn’t available on this phone');
+    }
   }
 }
 
@@ -371,6 +442,17 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
             for (final (t, s) in _summary(app)) PPListRow(title: t, titleStyle: PPText.text(15, weight: 500, color: c.ink), trailing: Text(s)),
           ]),
         ),
+        const SizedBox(height: 12),
+        PPGroup(inset: 14, children: [
+          PPListRow(title: 'Community rules', titleStyle: PPText.text(15, weight: 500, color: c.ink), chevron: true, onTap: () => CommunitySafety.showRules(context)),
+          PPListRow(
+            title: 'Blocked people',
+            titleStyle: PPText.text(15, weight: 500, color: c.ink),
+            trailing: Text('${app.community.blocked.length}'),
+            chevron: true,
+            onTap: () => CommunitySafety.showBlocked(context),
+          ),
+        ]),
         const SizedBox(height: 12),
         PPButton(
           _exporting ? 'Preparing…' : 'Export my data',

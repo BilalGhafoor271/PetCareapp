@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
-import '../../core/icons.dart';
 import '../../data/app_services.dart';
 import '../../data/content.dart';
 import '../../data/pets_store.dart';
 import '../../data/repo.dart';
+import '../../core/line_icons.dart';
 
 // ============================================================================ content helpers
 
@@ -99,15 +99,15 @@ class CareTask {
 const kCareKinds = ['walk', 'food', 'water', 'play', 'litter', 'groom', 'teeth', 'med', 'other'];
 
 String careIcon(String kind) => switch (kind) {
-      'walk' => PPIcons.walk,
-      'food' => PPIcons.food,
-      'water' => PPIcons.water,
-      'play' => PPIcons.paw,
-      'litter' => PPIcons.house,
-      'groom' => PPIcons.heart,
-      'teeth' => PPIcons.star,
-      'med' => PPIcons.pill,
-      _ => PPIcons.check,
+      'walk' => PPLineIcons.walk,
+      'food' => PPLineIcons.food,
+      'water' => PPLineIcons.water,
+      'play' => PPLineIcons.paw,
+      'litter' => PPLineIcons.house,
+      'groom' => PPLineIcons.heart,
+      'teeth' => PPLineIcons.star,
+      'med' => PPLineIcons.pill,
+      _ => PPLineIcons.check,
     };
 
 /// A care reminder (check-up, booster, flea treatment...). Repeats every [every] days (0 = once).
@@ -126,14 +126,14 @@ class Reminder {
   String notes;
 
   String get icon => switch (kind) {
-        'checkup' => PPIcons.plan,
-        'vaccine' => PPIcons.shot,
-        'flea' => PPIcons.shield,
-        'heartworm' => PPIcons.heart,
-        'worm' || 'med' => PPIcons.pill,
-        'dental' => PPIcons.star,
-        'nail' => PPIcons.paw,
-        _ => PPIcons.bell,
+        'checkup' => PPLineIcons.plan,
+        'vaccine' => PPLineIcons.shot,
+        'flea' => PPLineIcons.shield,
+        'heartworm' => PPLineIcons.heart,
+        'worm' || 'med' => PPLineIcons.pill,
+        'dental' => PPLineIcons.star,
+        'nail' => PPLineIcons.paw,
+        _ => PPLineIcons.bell,
       };
 
   int get daysLeft => _daysBetween(DateTime.now(), due);
@@ -526,6 +526,25 @@ class HealthStore extends Repo {
     _events.remove(e);
     if (e.taskId != null) _careDone[e.petId]?[isoDate(e.at)]?.remove(e.taskId);
     save();
+  }
+
+  /// Whether care task [taskId] is ticked off on [day] (today when null).
+  bool isCareDone(String petId, String taskId, [DateTime? day]) => (_careDone[petId]?[isoDate(day ?? DateTime.now())] ?? const []).contains(taskId);
+
+  /// Tick care task [taskId] off for today and log it like the matching quick log (Breakfast → Fed),
+  /// so the history stays right. Does nothing if it is already done. Returns the log, if one was added.
+  CareEvent? completeCareTask(String petId, String taskId, {String? by, DateTime? at}) {
+    final task = _defs(petId).where((t) => t.id == taskId).firstOrNull;
+    if (task == null || isCareDone(petId, taskId)) return null;
+    _careDone.putIfAbsent(petId, () => {}).putIfAbsent(todayIso(), () => []).add(taskId);
+    final kind = kQuickLogs.where((q) => q.$4 == task.kind && q.$4.isNotEmpty).map((q) => q.$1).firstOrNull;
+    CareEvent? e;
+    if (kind != null) {
+      e = CareEvent(id: newId('ev'), petId: petId, kind: kind, at: at ?? DateTime.now(), by: by, taskId: taskId);
+      _events.add(e);
+    }
+    save();
+    return e;
   }
 
   void toggleCare(String petId, String taskId) {

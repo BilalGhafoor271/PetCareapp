@@ -122,7 +122,6 @@ class _FundScreenState extends State<FundScreen> {
           ]),
         ),
         const SizedBox(height: 10),
-        const PPNotice('A tracker for money you set aside for surprise pet care costs. No real money moves.', kind: PPNoticeKind.plain, icon: PPIcons.info),
 
         // ------------------------------------------------ saved / used
         const SizedBox(height: 16),

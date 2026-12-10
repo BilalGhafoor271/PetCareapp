@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/avatar/pet_avatar.dart';
+import '../../../core/avatar/pet_cutout.dart';
 import '../../../core/avatar/pet_photo.dart';
 import '../../../core/avatar/sample_photos.dart';
 import '../../../core/routes.dart';
@@ -20,8 +20,8 @@ class StudioFlow {
 }
 
 /// 06 · Profile photo: take or choose a photo of the pet and pick the backdrop it sits on.
-/// The photo itself is shown as it is (there is no automatic cut-out); with no photo the cartoon avatar is used.
-/// The backdrop is saved to `pet.photoBg`.
+/// The pet is cut out of the photo on the phone and stands on the backdrop; the cartoon is redrawn to
+/// match the photo. Frame: the cut-out, the photo as taken, or the cartoon. The backdrop is saved to `pet.photoBg`.
 class StudioScreen extends StatefulWidget {
   const StudioScreen({super.key});
   @override
@@ -74,14 +74,75 @@ class _StudioScreenState extends State<StudioScreen> {
   Future<void> _choosePhoto() async {
     final p = _pet;
     if (p == null) return;
-    final r = await choosePetPhoto(context, petId: p.id, petName: p.name, current: p.photoPath);
+    final r = await choosePetPhoto(context, petId: p.id, petName: p.name, current: p.photoPath, avatar: p.avatar, species: p.species, breed: p.breed);
     if (r == null || !mounted) return;
     setState(() {
       p.photoPath = switch (r) {
         PetPhotoPicked(:final path) => path,
         PetPhotoRemoved() => null,
       };
+      if (r is PetPhotoPicked && r.avatar != null) p.avatar = r.avatar!;
     });
+    context.appRead.pets.update(p);
+    if (r is PetPhotoPicked && isToon(r.path)) {
+      toastPP(context, '$_name, drawn as a cartoon on this phone.');
+    } else if (r is PetPhotoPicked && r.avatar != null && isCutout(r.path)) {
+      toastPP(context, '$_name is cut out, and the cartoon now matches the photo.');
+    }
+  }
+
+  // Frame "AI cartoon": the pet redrawn by the on-phone AI, made now (with the cut-out it needs) if missing.
+  Future<void> _useToon() async {
+    final p = _pet;
+    final path = p?.photoPath;
+    if (p == null) return;
+    if (path == null || path.startsWith('asset:')) return _choosePhoto();
+    var toon = toonOf(path);
+    if (toon == null) {
+      var cut = cutoutOf(path);
+      if (cut == null) {
+        final r = await cutOutWithProgress(context, originalOf(path) ?? path, petName: p.name, avatar: p.avatar, species: p.species, breed: p.breed);
+        if (r == null || !mounted) return;
+        cut = r.path;
+        p.avatar = r.spec;
+      }
+      if (!mounted) return;
+      toon = await toonWithProgress(context, cut, petName: p.name);
+      if (toon == null || !mounted) return;
+    }
+    setState(() => p.photoPath = toon);
+    context.appRead.pets.update(p);
+  }
+
+  // Frame "Cut-out": use the cut-out, making it now for a photo that doesn't have one yet.
+  Future<void> _useCutout() async {
+    final p = _pet;
+    final path = p?.photoPath;
+    if (p == null) return;
+    if (path == null || path.startsWith('asset:')) return _choosePhoto();
+    var cut = cutoutOf(path);
+    if (cut == null) {
+      final r = await cutOutWithProgress(context, originalOf(path) ?? path, petName: p.name, avatar: p.avatar, species: p.species, breed: p.breed);
+      if (r == null || !mounted) return;
+      cut = r.path;
+      p.avatar = r.spec;
+    }
+    setState(() => p.photoPath = cut);
+    context.appRead.pets.update(p);
+  }
+
+  // Frame "Photo": the photo as it was taken.
+  void _usePhoto() {
+    final p = _pet;
+    final path = p?.photoPath;
+    if (p == null) return;
+    if (path == null) {
+      _choosePhoto();
+      return;
+    }
+    final orig = path.startsWith('asset:') ? path : originalOf(path);
+    if (orig == null || orig == path) return;
+    setState(() => p.photoPath = orig);
     context.appRead.pets.update(p);
   }
 
@@ -92,12 +153,7 @@ class _StudioScreenState extends State<StudioScreen> {
     if (p == null || path == null) return;
     setState(() => p.photoPath = null);
     context.appRead.pets.update(p);
-    if (path.contains('/pet_photos/')) {
-      try {
-        final f = File(path);
-        if (await f.exists()) await f.delete();
-      } catch (_) {}
-    }
+    await deletePetPhoto(path);
   }
 
   void _save() {
@@ -146,12 +202,12 @@ class _StudioScreenState extends State<StudioScreen> {
     final c = context.pp;
     final p = _pet;
     final name = kPhotoBackdrops.where((b) => b.$2 == _shownBg).firstOrNull?.$1 ?? 'Brand tint';
-    final own = p?.photoPath != null && !p!.photoPath!.startsWith('asset:');
+    final own = p?.photoPath != null && !p!.photoPath!.startsWith('asset:') && !isCutout(p.photoPath);
     final note = p?.photoPath == null
         ? ' Shows behind $_name\'s cartoon.'
         : own
-            ? ' Your photo is shown as it is.'
-            : ' $_name\'s photo sits on top.';
+            ? ' Shows around the photo.'
+            : ' $_name stands on it.';
     Widget row(int from) => Row(children: [for (final (n, hex) in kPhotoBackdrops.sublist(from, from + 4)) Expanded(child: Center(child: _swatch(n, hex)))]);
     return Column(key: const ValueKey('bg'), mainAxisSize: MainAxisSize.min, children: [
       row(0),
@@ -176,7 +232,21 @@ class _StudioScreenState extends State<StudioScreen> {
     final c = context.pp;
     final p = _pet;
     if (p == null) return const SizedBox.shrink();
-    final hasPhoto = p.photoPath != null;
+    final path = p.photoPath;
+    final hasPhoto = path != null;
+    final sample = path != null && path.startsWith('asset:');
+    final cut = path == null || sample ? null : cutoutOf(path);
+    final toon = path == null || sample ? null : toonOf(path);
+    final orig = path == null || sample ? null : originalOf(path);
+    Widget circle(String? photo) => photo == null
+        ? Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(color: hexColor(_shownBg), shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: PPIcon(PPIcons.camera, size: 24, color: _shownBg == '#2A2C36' ? Colors.white : PPColors.onYolk),
+          )
+        : PetAvatar(spec: p.avatar, photo: photo, size: 64, background: _shownBg, animate: false, label: '');
     Widget tile(String label, bool on, Widget pic, VoidCallback onTap) => Expanded(
           child: PPTap(
             onTap: onTap,
@@ -200,27 +270,29 @@ class _StudioScreenState extends State<StudioScreen> {
         );
     return Column(key: const ValueKey('frame'), mainAxisSize: MainAxisSize.min, children: [
       Row(children: [
-        tile(
-          'Photo',
-          hasPhoto,
-          hasPhoto
-              ? PetAvatar(spec: p.avatar, photo: p.photoPath, size: 72, background: _shownBg, animate: false, label: '')
-              : Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(color: hexColor(_shownBg), shape: BoxShape.circle),
-                  alignment: Alignment.center,
-                  child: PPIcon(PPIcons.camera, size: 26, color: _shownBg == '#2A2C36' ? Colors.white : PPColors.onYolk),
-                ),
-          _choosePhoto,
-        ),
-        const SizedBox(width: 10),
-        const SizedBox(width: 10),
-        tile('Cartoon', !hasPhoto, PetAvatar(spec: p.avatar, size: 72, background: _shownBg, animate: false, label: ''), hasPhoto ? _useCartoon : () {}),
+        if (!sample) ...[
+          tile('AI cartoon', isToon(path), circle(toon ?? cut ?? orig), _useToon),
+          const SizedBox(width: 8),
+          tile('Cut-out', isCutout(path) && !isToon(path), circle(cut ?? orig), _useCutout),
+          const SizedBox(width: 8),
+        ],
+        tile('Photo', hasPhoto && !isCutout(path), circle(sample ? path : orig), _usePhoto),
+        const SizedBox(width: 8),
+        tile('Cartoon', !hasPhoto, PetAvatar(spec: p.avatar, size: 64, background: _shownBg, animate: false, label: ''), hasPhoto ? _useCartoon : () {}),
       ]),
       const SizedBox(height: 10),
-      Text(hasPhoto ? 'Tap Cartoon to go back to $_name\'s drawn avatar.' : 'Add a photo with the camera or from your photos.',
-          textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
+      Text(
+          !hasPhoto
+              ? 'Add a photo: Petlee cuts $_name out and draws the cartoon to match.'
+              : isToon(path)
+                  ? '$_name, drawn as a cartoon by AI on this phone.'
+                  : isCutout(path)
+                  ? '$_name, cut out of the photo on this phone.'
+                  : sample
+                      ? 'Tap Cartoon to go back to $_name\'s drawn avatar.'
+                      : 'Tap AI cartoon to draw $_name as a cartoon.',
+          textAlign: TextAlign.center,
+          style: PPText.xs.copyWith(color: c.muted)),
     ]);
   }
 

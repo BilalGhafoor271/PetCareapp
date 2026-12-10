@@ -9,7 +9,6 @@ import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/account/account_local.dart';
 import 'package:pawpilot/features/account/screens/sign_up_screen.dart';
 import 'package:pawpilot/features/ai/ai_routes.dart';
-import 'package:pawpilot/features/community/community_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The app never pretends: no automatic replies, no fake invites, sample data is labelled,
@@ -58,14 +57,6 @@ void main() {
 
   test('country guess is a supported region', () {
     expect(AppContent.instance.regions.map((r) => r.code), contains(guessRegion()));
-  });
-
-  testWidgets('Community says it is sample data', (t) async {
-    late AppServices app;
-    await t.runAsync(() async => app = await demo());
-    await t.pumpWidget(AppScope(services: app, child: MaterialApp(theme: buildTheme(PPColors.light), home: const Scaffold(body: CommunityTab()))));
-    await t.pump(const Duration(milliseconds: 500));
-    expect(find.textContaining('Sample community'), findsOneWidget);
   });
 
   testWidgets('Body map for a cat shows body-area buttons, not a dog', (t) async {

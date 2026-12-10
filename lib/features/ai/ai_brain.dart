@@ -329,7 +329,7 @@ class AiBrain {
     if (RegExp(r'^(hi|hello|hey|thanks|thank you)\b').hasMatch(t)) {
       return t.startsWith('thank')
           ? 'Any time. I am here if anything changes with ${p.name}.'
-          : 'Hi! Tell me what is going on with ${p.name}, or ask about food or first aid.';
+          : 'Tell me what\'s going on with ${p.name}, or ask about food or first aid.';
     }
     return null;
   }

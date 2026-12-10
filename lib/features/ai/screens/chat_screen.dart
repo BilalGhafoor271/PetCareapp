@@ -292,7 +292,7 @@ class _Welcome extends StatelessWidget {
       child: _AiRow(
         child: PPCard(
           radius: 22,
-          child: Text('Hi! Tell me what is going on with $name. I can check symptoms, foods and first aid, right on your phone.', style: PPText.p.copyWith(color: c.ink)),
+          child: Text("Tell me what's going on with $name. I can check symptoms, foods and first aid, right on your phone.", style: PPText.p.copyWith(color: c.ink)),
         ),
       ),
     );
