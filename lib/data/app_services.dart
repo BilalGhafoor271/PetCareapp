@@ -1,24 +1,35 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/avatar/avatar_catalog.dart';
 import '../engine/symptom_engine.dart';
 import '../features/ai/ai_store.dart';
 import '../features/community/community_store.dart';
 import '../features/health/health_store.dart';
 import '../features/money/money_store.dart';
 import 'account_store.dart';
+import 'cloud.dart';
 import 'content.dart';
 import 'pets_store.dart';
+import '../services/walk_watch.dart';
 import 'repo.dart';
 
 /// Holds every data store and the signed-in account. Get it in widgets with `context.app`
 /// (rebuilds when any store changes) or `context.appRead` (no rebuild, for callbacks).
 class AppServices {
+  AppServices({this.cloud});
+
+  /// The online accounts and sync (null in tests and when it could not start: phone only).
+  final Cloud? cloud;
+
   final account = AccountStore();
   final pets = PetsStore();
   final health = HealthStore();
@@ -39,23 +50,104 @@ class AppServices {
   SymptomEngine get engine => SymptomEngine.instance;
   AppContent get content => AppContent.instance;
 
+  static const demoEmail = 'sara@example.com';
+  bool get isDemo => currentAccount == demoEmail;
+
+  /// True when accounts live online (sign-up, login and password reset go through the cloud).
+  bool get online => cloud != null;
+
   Future<void> init() async {
     prefs = await SharedPreferences.getInstance();
     currentAccount = prefs.getString('pp:current') ?? '';
+    await StickerLibrary.instance.init(prefs);
+    final c = cloud;
+    // An account made on this phone before accounts went online has no online login yet:
+    // log in again once, which creates it and copies the data up.
+    // The demo account (sample data) is only for tests: the real app signs out of it.
+    if (c != null && signedIn && (isDemo || c.email != currentAccount)) {
+      currentAccount = '';
+      await prefs.remove('pp:current');
+    }
     await _attachAll();
+    unawaited(cloud?.syncNow());
+    _getAvatars();
+    _whereAmI();
+  }
+
+  /// Downloads the avatar list and pictures (new ones too, each start). Whenever the list changes,
+  /// pets that still need an avatar get one.
+  void _getAvatars() {
+    final c = cloud;
+    if (c == null) return;
+    final lib = StickerLibrary.instance;
+    lib.connect(list: c.fetchAvatars, download: c.downloadAvatar);
+    lib.addListener(pets.fitStickers);
+    unawaited(lib.refresh());
+  }
+
+  /// Asks for the phone's location (the system asks permission the first time) and uses it as
+  /// the centre for Lost & found distances. Quiet when location is off or not allowed.
+  void _whereAmI() {
+    if (cloud == null || !signedIn || isDemo) return;
+    unawaited(() async {
+      final here = await WalkWatch.here(always: false);
+      if (here != null && signedIn) community.setMapCentre(here.lat, here.lng);
+      await community.refreshLost();
+    }());
   }
 
   Future<void> _attachAll() async {
+    cloud?.unbind();
     for (final s in stores) {
       await s.attach(prefs, currentAccount.isEmpty ? 'guest' : currentAccount);
     }
+    await _relinkPetPhotos();
+    final online = signedIn && !isDemo ? cloud : null;
+    community.remote = online;
+    online?.bind(this, prefs, stores, currentAccount);
+    cloud?.onResume = online == null ? null : () => unawaited(community.refreshLost());
   }
+
+  /// iOS moves the app's folder on every update or reinstall, so a saved full path to a pet photo
+  /// stops working. Point each photo back into this run's pet_photos folder (same file name).
+  Future<void> _relinkPetPhotos() async {
+    String? docs;
+    var changed = false;
+    for (final p in pets.pets) {
+      final path = p.photoPath;
+      if (path == null || isAppPicture(path) || !path.contains('/pet_photos/') || File(path).existsSync()) continue;
+      try {
+        docs ??= (await getApplicationDocumentsDirectory()).path;
+      } catch (_) {
+        return; // no documents folder (tests)
+      }
+      final moved = '$docs/pet_photos/${path.split('/').last}';
+      if (moved != path && File(moved).existsSync()) {
+        p.photoPath = moved;
+        changed = true;
+      }
+    }
+    if (changed) pets.update(pets.pets.first);
+  }
+
+  /// True while signing in, until the account's data is on the phone: the app keeps showing the
+  /// login screen meanwhile (not "add your first pet" for an account that already has pets).
+  final opening = ValueNotifier(false);
 
   /// Sign in (email code verified, Apple or Google). Creates the account on first sign-in.
   Future<void> signIn(String email, {String? name}) async {
-    currentAccount = email.trim().toLowerCase();
-    await prefs.setString('pp:current', currentAccount);
-    await _attachAll();
+    opening.value = true;
+    try {
+      currentAccount = email.trim().toLowerCase();
+      await prefs.setString('pp:current', currentAccount);
+      await _attachAll();
+      // take the online copy first, so a new phone shows the account's data instead of
+      // filling in defaults that would then count as newer and overwrite it
+      if (!isDemo) await cloud?.syncNow();
+    } finally {
+      opening.value = false;
+    }
+    _whereAmI(); // first sign-in on this phone: asks for location permission
     if (account.email.isEmpty) {
       account.set((a) {
         a.email = currentAccount;
@@ -91,6 +183,13 @@ class AppServices {
 
   /// Create a new account. Returns an error message, or null on success (then signed in).
   Future<String?> createAccount({required String email, required String password, String? name}) async {
+    final c = cloud;
+    if (c != null) {
+      final err = await c.signUp(_norm(email), password, name: name);
+      if (err != null) return err;
+      await signIn(email, name: name);
+      return null;
+    }
     if (accountExists(email)) return 'An account with this email already exists. Log in instead.';
     await _setPassword(email, password);
     await signIn(email, name: name);
@@ -131,6 +230,10 @@ class AppServices {
 
   /// Change the password while signed in. Returns an error, or null.
   Future<String?> changePassword({required String current, required String newPassword}) async {
+    if (cloud != null && !isDemo) {
+      if (newPassword.length < 8) return 'Use at least 8 characters.';
+      return cloud!.changePassword(current, newPassword);
+    }
     final raw = prefs.getString(_authKey(currentAccount));
     if (raw != null) {
       final j = jsonDecode(raw) as Map<String, dynamic>;
@@ -154,6 +257,16 @@ class AppServices {
   /// Log in with email and password. Returns an error message, or null on success.
   /// Accounts made before passwords existed have no hash yet: the first password used is saved.
   Future<String?> logIn(String email, String password) async {
+    final c = cloud;
+    if (c != null) {
+      var err = await c.signIn(_norm(email), password);
+      // first login of an account made on this phone before accounts went online:
+      // if the password matches the one saved here, create the online account with it
+      if (err == Cloud.noAccount && _localPasswordOk(email, password)) err = await c.signUp(_norm(email), password);
+      if (err != null) return err;
+      await signIn(email);
+      return null;
+    }
     final raw = prefs.getString(_authKey(email));
     if (raw == null) {
       if (!prefs.containsKey('pp:${_norm(email)}:account')) return 'No account with this email. Create one first.';
@@ -166,9 +279,30 @@ class AppServices {
     return null;
   }
 
+  bool _localPasswordOk(String email, String password) {
+    final raw = prefs.getString(_authKey(email));
+    if (raw == null) return false;
+    final j = jsonDecode(raw) as Map<String, dynamic>;
+    return _hash(j['salt'] as String, password) == j['hash'];
+  }
+
+  /// Forgot password with online accounts, step 1: emails a 6-digit code.
+  Future<String?> sendResetCode(String email) async => cloud == null ? 'Not available.' : cloud!.sendResetCode(_norm(email));
+
+  /// Step 2: the code from the email and a new password. Signs in.
+  Future<String?> resetWithCode({required String email, required String code, required String newPassword}) async {
+    final c = cloud;
+    if (c == null) return 'Not available.';
+    if (newPassword.length < 8) return 'Use at least 8 characters.';
+    final err = await c.resetWithCode(_norm(email), code, newPassword);
+    if (err != null) return err;
+    await signIn(email);
+    return null;
+  }
+
   /// Sign in to the demo account (Sara, with Milo and Miso and realistic history).
   Future<void> startDemo() async {
-    await signIn('sara@example.com', name: 'Sara');
+    await signIn(demoEmail, name: 'Sara');
     if (!pets.hasPets) {
       for (final s in stores) {
         s.seedDemo(this);
@@ -177,19 +311,26 @@ class AppServices {
   }
 
   Future<void> signOut() async {
+    if (!isDemo) await cloud?.signOut();
     currentAccount = '';
     await prefs.remove('pp:current');
     await _attachAll();
   }
 
-  /// Delete everything this account stored on the device, then sign out.
-  Future<void> deleteAccount() async {
+  /// Delete everything this account stored on the device (and online), then sign out.
+  /// Returns an error if the online account could not be deleted (then nothing is removed).
+  Future<String?> deleteAccount() async {
+    if (cloud != null && !isDemo) {
+      final err = await cloud!.deleteAccount();
+      if (err != null) return err;
+    }
     for (final s in stores) {
       await s.wipe();
     }
     await prefs.remove(_authKey(currentAccount));
     await prefs.remove(_recoverKey(currentAccount));
     await signOut();
+    return null;
   }
 
   static String _nameFromEmail(String e) {
@@ -200,7 +341,7 @@ class AppServices {
 
 /// Makes [AppServices] available to the widget tree and rebuilds dependents when any store changes.
 class AppScope extends InheritedNotifier<Listenable> {
-  AppScope({super.key, required this.services, required super.child}) : super(notifier: Listenable.merge(services.stores));
+  AppScope({super.key, required this.services, required super.child}) : super(notifier: Listenable.merge([...services.stores, services.opening]));
   final AppServices services;
 
   static AppServices of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.services;

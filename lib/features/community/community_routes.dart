@@ -13,6 +13,7 @@ final Map<String, WidgetBuilder> communityRoutes = {
   Routes.newPost: (_) => const NewPostScreen(),
   Routes.lostDetail: (_) => const LostDetailScreen(),
   Routes.reportLost: (_) => const ReportLostScreen(),
+  Routes.lostMap: (_) => const LostMapScreen(),
   Routes.adoptDetail: (_) => const AdoptDetailScreen(),
   Routes.breedDetail: (_) => const BreedDetailScreen(),
   Routes.messages: (_) => const MessagesScreen(),

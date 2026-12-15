@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/avatar/look_target.dart';
+import 'core/avatar/roaming_pet.dart';
 import 'core/routes.dart';
 import 'core/theme/colors.dart';
 import 'core/theme/theme.dart';
 import 'data/app_services.dart';
+import 'services/reminder_alerts.dart';
 import 'features/account/account_routes.dart';
 import 'features/ai/ai_routes.dart';
 import 'features/community/community_routes.dart';
@@ -34,6 +36,7 @@ class PetleeApp extends StatelessWidget {
         final theme = context.app.account.theme;
         return MaterialApp(
           title: 'Petlee',
+          scaffoldMessengerKey: petleeMessenger,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(PPColors.light),
           darkTheme: buildTheme(PPColors.dark),
@@ -44,7 +47,10 @@ class PetleeApp extends StatelessWidget {
           builder: (context, child) => GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-            child: LookTracker(child: child ?? const SizedBox.shrink()),
+            child: LookTracker(
+              // the pet's little avatar roams over every screen
+              child: Stack(children: [child ?? const SizedBox.shrink(), const Positioned.fill(child: RoamingPet())]),
+            ),
           ),
           // Scrolling a page also closes the keyboard.
           scrollBehavior: const _CloseKeyboardOnScroll(),
@@ -58,13 +64,14 @@ class PetleeApp extends StatelessWidget {
   }
 }
 
-/// Not signed in → Log in. Signed in without pets → add your first pet. Otherwise → tabs.
+/// Not signed in (or still opening the account) → Log in. Signed in without pets → add your first
+/// pet. Otherwise → tabs.
 class AppGate extends StatelessWidget {
   const AppGate({super.key});
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    if (!app.signedIn) return accountRoutes[Routes.login]!(context);
+    if (!app.signedIn || app.opening.value) return accountRoutes[Routes.login]!(context);
     if (!app.pets.hasPets) return accountRoutes[Routes.petBasics]!(context);
     return const MainShell();
   }

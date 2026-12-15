@@ -16,6 +16,7 @@ class WeightScreen extends StatefulWidget {
 
 class _WeightScreenState extends State<WeightScreen> {
   int? _days = 90;
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
@@ -28,86 +29,91 @@ class _WeightScreenState extends State<WeightScreen> {
     final entries = h.weights(pet.id).reversed.toList();
     final kg = h.latestWeight(pet.id) ?? pet.weightKg;
     final pct = h.weightChangePct(pet.id);
-    final badge = weightBadge(context, h, pet.id);
     final target = h.target(pet.id);
     final pts = weightPoints(h, pet.id, unit, days: _days);
+
+    final fmt = kg == null ? null : Fmt.weight(kg, unit).split(' ');
 
     return PPSubPage(
       title: 'Weight',
       subtitle: 'For ${pet.name}',
+      gap: 0,
       bottom: PPButton('Add weight', icon: PPIcons.plus, onTap: () => _addSheet(context, pet, unit)),
       children: [
-        if (app.pets.pets.length > 1) const HealthPetSwitcher(),
-        PPCard(
-          radius: 24,
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(kg == null ? 'Not weighed yet' : Fmt.weight(kg, unit), style: PPText.number(34, color: c.ink)),
-                  if (pct != null)
-                    Text(
-                      '${pct.abs() < .5 ? 'Steady' : pct > 0 ? 'Up ${pct.toStringAsFixed(1)}%' : 'Down ${pct.abs().toStringAsFixed(1)}%'} in 30 days',
-                      style: PPText.caption.copyWith(color: pct.abs() >= 5 ? c.amberText : c.muted),
-                    ),
-                ]),
-              ),
-              ?badge,
+        if (app.pets.pets.length > 1) ...[const HealthPetSwitcher(), const Gap(6)],
+        const Gap(16),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              fmt == null
+                  ? Text('Not weighed yet', style: PPText.d3.copyWith(color: c.ink))
+                  : Text.rich(TextSpan(children: [
+                      TextSpan(text: fmt[0], style: PPText.number(64, color: c.ink).copyWith(height: .9)),
+                      TextSpan(text: ' ${fmt[1]}', style: PPText.number(24, color: c.muted)),
+                    ])),
+              if (pct != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '${pct.abs() < .5 ? 'Steady' : pct > 0 ? 'Up ${pct.toStringAsFixed(1)}%' : 'Down ${pct.abs().toStringAsFixed(1)}%'} in 30 days',
+                    style: PPText.sm.copyWith(color: pct.abs() >= 5 ? c.amber : c.ink2),
+                  ),
+                ),
             ]),
-            const SizedBox(height: 14),
-            PPSegmented<int?>(
-              fontSize: 14,
-              options: const [(30, '1 month'), (90, '3 months'), (null, 'All')],
-              value: _days,
-              onChanged: (v) => setState(() => _days = v),
-            ),
-            const SizedBox(height: 12),
-            WeightChart(key: ValueKey(_days), points: pts, unit: unit, target: targetInUnit(h, pet.id, unit), height: 180, interactive: true),
-            const SizedBox(height: 6),
-            Text('Drag across the chart to see each weigh-in.', style: PPText.caption.copyWith(color: c.muted)),
-          ]),
-        ),
-        if (pct != null && pct.abs() >= 5)
-          PPCard(
-            color: c.amberSoft,
-            child: Text(
-              'A change of more than 5% in a month without a diet change is worth watching closely.',
-              style: PPText.text(14, weight: 700, color: c.amberText),
-            ),
           ),
+          ?weightBadge(context, h, pet.id, height: 30),
+        ]),
+        const Gap(16),
+        PPSegmented<int?>(
+          options: const [(30, '1 month'), (90, '3 months'), (null, 'All')],
+          value: _days,
+          onChanged: (v) => setState(() => _days = v),
+        ),
+        const Gap(12),
         PPCard(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: PPListRow(
-            divider: false,
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
+          child: WeightChart(key: ValueKey(_days), points: pts, unit: unit, target: targetInUnit(h, pet.id, unit), interactive: true),
+        ),
+        if (pct != null && pct.abs() >= 5) ...[
+          const Gap(10),
+          const PPNotice('A change of more than 5% in a month without a diet change is worth watching closely.', kind: PPNoticeKind.amber, icon: PPIcons.alert),
+        ],
+        const Gap(10),
+        PPGroup(children: [
+          HealthRow(
+            icon: PPIcons.tag,
+            iconColor: c.moss,
             chevron: true,
-            leading: PPIconBox(PPIcons.tag, background: c.leafSoft, color: c.leaf),
             title: 'Target range',
-            subtitle: target == null ? 'Not set · add a healthy range' : '${Fmt.weight(target.$1, unit)} – ${Fmt.weight(target.$2, unit)}',
+            subtitle: target == null ? 'Not set · add a healthy range' : '${Fmt.fromKg(target.$1, unit).toStringAsFixed(1)} – ${Fmt.weight(target.$2, unit)}',
             onTap: () => _targetSheet(context, pet, unit),
           ),
-        ),
-        const PPSectionHeader('Weigh-ins'),
-        PPCard(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-          child: Column(children: [
-            if (entries.isEmpty) const PPEmpty('No weigh-ins yet.'),
-            for (var i = 0; i < entries.length; i++)
-              PPListRow(
-                divider: i > 0,
-                minHeight: 52,
+        ]),
+        const HealthSection('Weigh-ins'),
+        if (entries.isEmpty)
+          const PPCard(child: PPEmpty('No weigh-ins yet.'))
+        else
+          PPGroup(inset: 14, children: [
+            for (var i = 0; i < (_all ? entries.length : entries.length.clamp(0, 5)); i++)
+              HealthRow(
                 title: Fmt.weight(entries[i].kg, unit, decimals: 2),
-                subtitle: Fmt.dayLabel(entries[i].date),
+                titleStyle: PPText.number(17, color: c.ink),
+                subtitle: Fmt.dayLabel(entries[i].date) == 'Today' ? 'Today' : Fmt.date(entries[i].date, withYear: entries[i].date.year != DateTime.now().year),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (i + 1 < entries.length) _Delta(diffKg: entries[i].kg - entries[i + 1].kg, unit: unit),
-                  PPIconButton(PPIcons.trash, label: 'Delete weigh-in', size: 40, iconSize: 16, background: Colors.transparent, color: c.muted, onTap: () async {
+                  PPIconButton(PPIcons.trash, label: 'Delete weigh-in', size: 36, iconSize: 18, background: Colors.transparent, color: c.muted, onTap: () async {
                     final ok = await confirmPP(context, title: 'Delete this weigh-in?', confirm: 'Delete', danger: true);
                     if (ok && context.mounted) context.appRead.health.deleteWeight(entries[i].id);
                   }),
                 ]),
               ),
+            if (!_all && entries.length > 5)
+              PPTap(
+                onTap: () => setState(() => _all = true),
+                semanticLabel: 'Show all weigh-ins',
+                child: SizedBox(height: 52, child: Center(child: Text('Show all ${entries.length}', style: PPText.text(14, weight: 600, color: c.ink2)))),
+              ),
           ]),
-        ),
       ],
     );
   }
@@ -159,9 +165,10 @@ class _Delta extends StatelessWidget {
   final String unit;
   @override
   Widget build(BuildContext context) {
+    final c = context.pp;
     final v = Fmt.fromKg(diffKg, unit);
-    final s = v.abs() < .05 ? '±0' : '${v > 0 ? '+' : '−'}${v.abs().toStringAsFixed(1)}';
-    return Text(s, style: PPText.text(13, weight: 800, color: context.pp.muted));
+    final s = v.abs() < .005 ? '±0' : '${v > 0 ? '+' : '−'}${v.abs().toStringAsFixed(2)}';
+    return v < -.005 ? PPBadge(s, background: c.mossT, color: c.moss, height: 30) : PPBadge(s, background: c.soft, color: c.ink2, height: 30);
   }
 }
 

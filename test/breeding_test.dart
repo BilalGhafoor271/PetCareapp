@@ -79,6 +79,8 @@ void main() {
     }
 
     await settle();
+    await tester.drag(find.text('Rooms'), const Offset(-300, 0)); // the tab chips scroll sideways
+    await settle();
     await tester.tap(find.text('Breeding'));
     await settle();
     expect(find.textContaining('near you'), findsOneWidget);

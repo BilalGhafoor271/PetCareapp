@@ -24,67 +24,90 @@ class RemindersScreen extends StatelessWidget {
     final soon = open.where((r) => !r.overdue).toList();
     final done = h.remindersFor(pet.id, archived: true);
 
-    Widget group(String title, List<Reminder> list) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(padding: const EdgeInsets.only(bottom: 8), child: PPGroupLabel(title)),
-          PPCard(
-            padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
-            child: Column(children: [for (var i = 0; i < list.length; i++) ReminderRow(reminder: list[i], divider: i > 0)]),
-          ),
-        ]);
+    Widget label(String t, double top, {Color? color}) => Padding(
+          padding: EdgeInsets.fromLTRB(2, top, 2, 10),
+          child: Text(t, style: PPText.eyebrow.copyWith(color: color ?? c.muted)),
+        );
+    Widget group(List<Reminder> list, {bool warn = false}) => Container(
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: warn ? c.amberT : c.line, width: warn ? 2 : 1)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
+            for (var i = 0; i < list.length; i++) ...[
+              if (i > 0) Padding(padding: const EdgeInsets.only(left: 56 + 14, right: 14), child: Container(height: 1, color: c.line)),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: ReminderRow(reminder: list[i])),
+            ],
+          ]),
+        );
 
     return PPSubPage(
       title: 'Reminders',
       subtitle: 'For ${pet.name}',
+      gap: 0,
       bottom: PPButton('Add reminder', icon: PPIcons.plus, onTap: () => showReminderSheet(context, pet: pet)),
       children: [
         if (context.app.pets.pets.length > 1) const HealthPetSwitcher(),
-        if (open.isEmpty) PPCard(child: PPEmpty('Nothing coming up for ${pet.name}. Add check-ups, boosters and treatments so you never miss one.')),
-        if (overdue.isNotEmpty) group('Overdue', overdue),
-        if (soon.isNotEmpty) group('Coming up', soon),
-        if (done.isNotEmpty)
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Padding(padding: EdgeInsets.only(bottom: 8), child: PPGroupLabel('Done')),
-            PPCard(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Column(children: [
-                for (var i = 0; i < done.length; i++)
-                  PPListRow(
-                    divider: i > 0,
-                    chevron: true,
-                    onTap: () => Navigator.pushNamed(context, Routes.reminder, arguments: done[i].id),
-                    leading: PPIconBox(PPIcons.check, background: c.leafSoft, color: c.leaf),
-                    title: done[i].title,
-                    subtitle: done[i].history.isEmpty ? 'Done' : 'Done ${Fmt.date(done[i].history.first)}',
-                  ),
-              ]),
-            ),
+        if (open.isEmpty) ...[const Gap(16), PPCard(child: PPEmpty('Nothing coming up for ${pet.name}. Add check-ups, boosters and treatments so you never miss one.'))],
+        if (overdue.isNotEmpty) ...[label('OVERDUE', 18, color: c.amber), group(overdue, warn: true)],
+        if (soon.isNotEmpty) ...[label('COMING UP', overdue.isEmpty ? 18 : 22), group(soon)],
+        if (done.isNotEmpty) ...[
+          label('DONE', 22),
+          PPGroup(children: [
+            for (final r in done)
+              HealthRow(
+                icon: PPIcons.check,
+                iconColor: c.moss,
+                chevron: true,
+                onTap: () => Navigator.pushNamed(context, Routes.reminder, arguments: r.id),
+                title: r.title,
+                subtitle: r.history.isEmpty ? 'Done' : 'Done ${Fmt.date(r.history.first)}',
+              ),
           ]),
+        ],
+        const Gap(16),
       ],
     );
   }
 }
 
-/// Reminder row with a quick "Done" pill; tapping the row opens the detail.
+/// Reminder row (design): date block, title + "In 3 days · every month", and a "Done" chip.
+/// Tapping the text opens the detail.
 class ReminderRow extends StatelessWidget {
-  const ReminderRow({super.key, required this.reminder, this.divider = true});
+  const ReminderRow({super.key, required this.reminder});
   final Reminder reminder;
-  final bool divider;
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     final r = reminder;
     final d = r.daysLeft;
-    return PPListRow(
-      divider: divider,
+    return HealthRow(
+      leading: SizedBox(
+        width: 44,
+        child: Column(children: [
+          Text(Fmt.monthName(r.due.month).toUpperCase(), style: PPText.text(11, weight: 700, color: d < 0 ? c.amber : c.muted)),
+          Text('${r.due.day}', style: PPText.number(22, color: c.ink).copyWith(height: 1)),
+        ]),
+      ),
       onTap: () => Navigator.pushNamed(context, Routes.reminder, arguments: r.id),
-      leading: PPIconBox(r.icon, background: d < 0 ? c.redSoft : c.amberSoft, color: d < 0 ? c.redText : c.amberText),
       title: r.title,
-      subtitle: '${dueLabel(d)} · ${Fmt.date(r.due)}${r.every > 0 ? ' · ${everyLabel(r.every).toLowerCase()}' : ''}',
-      trailing: PPPillButton('Done', onTap: () {
-        context.appRead.health.markReminderDone(r);
-        toastPP(context, r.every > 0 ? 'Done. Next one: ${Fmt.date(r.due)}' : 'Done');
-      }),
+      subtitle: '${dueLabel(d)}${r.every > 0 ? ' · ${everyShort(r.every)}' : ''}',
+      trailing: PPTap(
+        semanticLabel: '${r.title}: done',
+        onTap: () {
+          context.appRead.health.markReminderDone(r, by: context.appRead.account.logger);
+          toastPP(context, r.every > 0 ? '${r.title} done · next on ${Fmt.date(r.due)}' : '${r.title} marked done');
+        },
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: c.line)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            PPIcon(PPIcons.check, size: 14, color: c.ink),
+            const SizedBox(width: 6),
+            Text('Done', style: PPText.text(12.5, weight: 600, color: c.ink)),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -249,35 +272,57 @@ class _ReminderScreenState extends State<ReminderScreen> {
     final status = r.archived
         ? PPBadge.ok(context, 'Done')
         : d < 0
-            ? PPBadge.urgent(context, dueLabel(d))
+            ? PPBadge.warn(context, dueLabel(d))
             : d <= 7
                 ? PPBadge.warn(context, dueLabel(d))
-                : PPBadge(dueLabel(d), background: c.ground, color: c.ink2);
+                : PPBadge.plain(context, dueLabel(d));
 
-    Widget kv(String k, String v) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+    Widget kv(String k, String v, {bool first = false}) => Container(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: c.line))),
           child: Row(children: [
-            Expanded(child: Text(k, style: PPText.text(15, weight: 600, color: c.muted))),
-            Flexible(child: Text(v, textAlign: TextAlign.right, style: PPText.text(15, weight: 700, color: c.ink))),
+            Text(k, style: PPText.text(14, color: c.muted)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(v, textAlign: TextAlign.right, style: PPText.text(14, weight: 600, color: c.ink))),
           ]),
         );
-    Widget bullets(String title, List<String> items) => items.isEmpty
+    Widget steps(String title, List<String> items) => items.isEmpty
         ? const SizedBox.shrink()
         : Padding(
-            padding: EdgeInsets.only(top: title.isEmpty ? 0 : 12),
+            padding: const EdgeInsets.only(top: 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (title.isNotEmpty) ...[Text(title, style: PPText.label.copyWith(color: c.ink)), const SizedBox(height: 6)],
-              for (final s in items)
+              Text(title, style: PPText.h4.copyWith(color: c.ink)),
+              const SizedBox(height: 4),
+              for (var i = 0; i < items.length; i++)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Padding(padding: const EdgeInsets.only(top: 3), child: PPIcon(PPIcons.check, size: 14, color: c.leaf)),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(s, style: PPText.text(15, color: c.ink2))),
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: c.soft, borderRadius: BorderRadius.circular(8)),
+                      child: Text('${i + 1}', style: PPText.text(12, weight: 700, color: c.ink)),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(items[i], style: PPText.text(14, height: 21, color: c.ink2))),
                   ]),
                 ),
             ]),
           );
+    Widget bullets(List<String> items) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final s in items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(padding: const EdgeInsets.only(top: 2), child: PPIcon(PPIcons.check, size: 16, color: c.moss)),
+                const SizedBox(width: 8),
+                Expanded(child: Text(s, style: PPText.text(14, height: 21, color: c.ink2))),
+              ]),
+            ),
+        ]);
+    final t = r.title.trim();
+    final about = 'About ${RegExp(r'(s|ing|ion)$', caseSensitive: false).hasMatch(t) ? t.toLowerCase() : '${t.toLowerCase()}s'}';
 
     final aiAction = switch (info.act) {
       'book' => ('Ask AI how to get ready', () => Navigator.pushNamed(context, Routes.chat, arguments: 'How should I prepare ${pet.name} for: ${r.title}?')),
@@ -295,86 +340,85 @@ class _ReminderScreenState extends State<ReminderScreen> {
       child: PPSubPage(
         title: 'Reminder',
         subtitle: 'For ${pet.name}',
-        trailing: PPIconButton(PPIcons.edit, label: 'Edit reminder', square: true, background: Colors.transparent, onTap: () => showReminderSheet(context, pet: pet, reminder: r)),
+        gap: 0,
+        trailing: PPIconButton(PPIcons.edit, label: 'Edit reminder', background: Colors.transparent, onTap: () => showReminderSheet(context, pet: pet, reminder: r)),
         children: [
           PPCard(
-            radius: 24,
+            padding: const EdgeInsets.all(18),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                PPIconBox(r.icon, background: c.amberSoft, color: c.amberText, size: 48, iconSize: 24, radius: 15),
+                SizedBox(width: 48, height: 48, child: Center(child: PPIcon(reminderIcon(r), size: 26, color: d < 0 || d <= 7 ? c.amber : c.ink))),
                 const SizedBox(width: 12),
-                Expanded(child: Text(r.title, style: PPText.section.copyWith(color: c.ink))),
+                Expanded(child: Text(r.title, style: PPText.d3.copyWith(color: c.ink))),
                 const SizedBox(width: 8),
                 status,
               ]),
-              const SizedBox(height: 8),
-              kv('Next due', '${Fmt.weekday(r.due)}, ${Fmt.date(r.due, withYear: true)}'),
-              kv('Repeats', everyLabel(r.every)),
+              const SizedBox(height: 12),
+              kv('Next due', '${Fmt.weekday(r.due)}, ${Fmt.date(r.due, withYear: true)}', first: true),
+              kv('Repeats', r.every > 365 && r.every % 365 == 0 ? 'Every ${r.every ~/ 365} years' : everyLabel(r.every)),
               kv('Last done', r.history.isEmpty ? 'Not recorded yet' : Fmt.date(r.history.first, withYear: true)),
             ]),
           ),
-          if (!r.archived)
+          if (!r.archived) ...[
+            const Gap(10),
             Row(children: [
               Expanded(
-                flex: 3,
                 child: PPButton('Mark as done', icon: PPIcons.check, onTap: () {
                   context.appRead.health.markReminderDone(r);
-                  toastPP(context, r.every > 0 ? 'Done. Next one: ${Fmt.date(r.due)}' : 'Done');
+                  toastPP(context, r.every > 0 ? '${r.title} done · next on ${Fmt.date(r.due)}' : 'Done');
                   if (r.archived) Navigator.pop(context);
                 }),
               ),
-              const SizedBox(width: 8),
-              Expanded(flex: 2, child: PPButton('Snooze', kind: PPButtonKind.secondary, icon: PPIcons.alarm, onTap: () => _snooze(context, r))),
+              const SizedBox(width: 10),
+              PPButton('Snooze', kind: PPButtonKind.outline, expand: false, icon: PPIcons.snooze, onTap: () => _snooze(context, r)),
             ]),
-          const PPSectionHeader('About this'),
+          ],
+          HealthSection(about),
           PPCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text.rich(TextSpan(children: [
-                TextSpan(text: 'What it is. ', style: PPText.text(15, weight: 800, color: c.ink)),
-                TextSpan(text: info.what, style: PPText.text(15, color: c.ink2)),
+                TextSpan(text: 'What it is. ', style: PPText.sm.copyWith(color: c.ink, fontWeight: FontWeight.w700)),
+                TextSpan(text: info.what, style: PPText.sm.copyWith(color: c.ink2)),
               ])),
               const SizedBox(height: 8),
               Text.rich(TextSpan(children: [
-                TextSpan(text: 'Why it matters. ', style: PPText.text(15, weight: 800, color: c.ink)),
-                TextSpan(text: info.why, style: PPText.text(15, color: c.ink2)),
+                TextSpan(text: 'Why it matters. ', style: PPText.sm.copyWith(color: c.ink, fontWeight: FontWeight.w700)),
+                TextSpan(text: info.why, style: PPText.sm.copyWith(color: c.ink2)),
               ])),
-              bullets('What happens', info.steps),
-              bullets('What to bring', info.bring),
+              steps(info.act == 'book' ? 'What happens' : 'How to do it', info.steps),
+              steps('What to bring', info.bring),
               if (info.cost != null && info.cost!.length >= 2) ...[
-                const SizedBox(height: 8),
-                kv('Typical cost', _cost(context, info.cost!)),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Container(height: 1, color: c.line)),
+                Row(children: [
+                  Expanded(child: Text('Typical cost', style: PPText.text(14, color: c.muted))),
+                  Text(_cost(context, info.cost!), style: PPText.text(14, weight: 600, color: c.ink)),
+                ]),
               ],
             ]),
           ),
+          const FieldLabel('Notes'),
+          PPField(controller: _notes, hint: 'e.g. Ask about the small lump on his side', maxLines: 4, onChanged: (_) => _dirty = true),
           if (personal.isNotEmpty) ...[
-            PPSectionHeader('For ${pet.name}'),
-            PPCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [bullets('', personal)])),
+            HealthSection('For ${pet.name}'),
+            PPCard(child: bullets(personal)),
           ],
-          if (aiAction != null) PPButton(aiAction.$1, kind: PPButtonKind.ai, icon: PPIcons.pulse, onTap: aiAction.$2),
-          PPField(label: 'Notes', controller: _notes, hint: 'e.g. Ask about the small lump on his side', maxLines: 3, onChanged: (_) => _dirty = true),
+          if (aiAction != null) ...[const Gap(16), PPButton(aiAction.$1, kind: PPButtonKind.ai, icon: PPIcons.ask, height: 48, onTap: aiAction.$2)],
           if (r.history.isNotEmpty) ...[
-            const PPSectionHeader('History'),
-            PPCard(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Column(children: [
-                for (var i = 0; i < r.history.length; i++)
-                  PPListRow(
-                    divider: i > 0,
-                    minHeight: 48,
-                    leading: PPIconBox(PPIcons.check, background: c.leafSoft, color: c.leaf, size: 32, iconSize: 14, radius: 10),
-                    title: 'Done ${Fmt.date(r.history[i], withYear: true)}',
-                  ),
-              ]),
-            ),
+            const HealthSection('History'),
+            PPGroup(children: [
+              for (final when in r.history) HealthRow(icon: PPIcons.check, iconColor: c.moss, title: 'Done ${Fmt.date(when, withYear: true)}'),
+            ]),
           ],
-          PPButton('Delete reminder', kind: PPButtonKind.danger, onTap: () async {
+          const Gap(16),
+          PPButton('Delete reminder', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
             final ok = await confirmPP(context, title: 'Delete "${r.title}"?', confirm: 'Delete', danger: true);
             if (!ok || !context.mounted) return;
             _dirty = false;
             context.appRead.health.deleteReminder(r.id);
             Navigator.pop(context);
           }),
-          Text('General guidance, not a diagnosis. Costs are typical ranges and differ by area.', style: PPText.caption.copyWith(color: c.muted)),
+          const Gap(12),
+          Text('Costs are typical ranges and differ by area.', style: PPText.xs.copyWith(color: c.muted)),
         ],
       ),
     );

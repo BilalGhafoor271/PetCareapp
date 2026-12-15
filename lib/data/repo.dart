@@ -14,6 +14,12 @@ abstract class Repo extends ChangeNotifier {
   SharedPreferences? _prefs;
   String _account = 'guest';
 
+  /// Called after every [save] (the cloud sync uses it to copy the change online).
+  void Function(Repo store)? onSaved;
+
+  /// When this store last changed on this phone (ms since 1970), 0 if never saved.
+  int get stamp => _prefs?.getInt('$_key:t') ?? 0;
+
   String get account => _account;
 
   Map<String, dynamic> toJson();
@@ -46,11 +52,29 @@ abstract class Repo extends ChangeNotifier {
   void save() {
     notifyListeners();
     _prefs?.setString(_key, jsonEncode(toJson()));
+    _prefs?.setInt('$_key:t', DateTime.now().millisecondsSinceEpoch);
+    onSaved?.call(this);
+  }
+
+  /// Takes a newer copy from the cloud: loads it, saves it on the phone with its own time,
+  /// and does not send it back.
+  void takeCloudCopy(Map<String, dynamic> json, int changedAt) {
+    clear();
+    try {
+      fromJson(json);
+    } catch (e) {
+      debugPrint('Could not read cloud copy of $storeKey: $e');
+      return;
+    }
+    _prefs?.setString(_key, jsonEncode(toJson()));
+    _prefs?.setInt('$_key:t', changedAt);
+    notifyListeners();
   }
 
   Future<void> wipe() async {
     clear();
     await _prefs?.remove(_key);
+    await _prefs?.remove('$_key:t');
     notifyListeners();
   }
 }

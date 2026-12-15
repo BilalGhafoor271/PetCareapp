@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pawpilot/app.dart';
 import 'package:pawpilot/data/app_services.dart';
+import 'package:pawpilot/features/account/screens/pet_basics_screen.dart';
 import 'package:pawpilot/data/content.dart';
 import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -75,16 +76,39 @@ void main() {
     for (var i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Log in'), findsOneWidget);
 
-    await t.tap(find.text('Create an account'));
+    await t.tap(find.text('Create account'));
     for (var i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(find.text('Create your account'), findsOneWidget);
     expect(find.text('Confirm password'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('logging in: Log in stays up until the account is loaded (no "add your pet" flash)', (t) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final app = await fresh();
+    await t.pumpWidget(PetleeApp(services: app));
+    await t.pump(const Duration(milliseconds: 300));
+    // signed in, its pets still on the way
+    app.opening.value = true;
+    await t.runAsync(() => app.signIn('new-phone@example.com'));
+    app.opening.value = true;
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Welcome back.'), findsOneWidget, reason: 'still Log in while it loads');
+    expect(find.byType(PetBasicsScreen), findsNothing, reason: 'not the "add your pet" screen');
+    // loaded (this account has no pets): now it asks for the first pet
+    app.opening.value = false;
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(PetBasicsScreen), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
   });
 

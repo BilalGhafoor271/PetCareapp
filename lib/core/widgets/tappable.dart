@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../avatar/roaming_pet.dart';
 import '../theme/motion.dart';
 
 /// Wraps any child with the design's tap feedback (150 ms, scale 0.96) and a light haptic.
@@ -30,7 +31,8 @@ class _PPTapState extends State<PPTap> {
   @override
   Widget build(BuildContext context) {
     final reduced = PPMotion.reduced(context);
-    return Semantics(
+    // the roaming pet can climb onto anything tappable
+    return PetPerch(child: Semantics(
       button: widget.onTap != null,
       selected: widget.selected,
       label: widget.semanticLabel,
@@ -56,6 +58,6 @@ class _PPTapState extends State<PPTap> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

@@ -40,28 +40,34 @@ void main() {
     await settle(t, 8);
     await t.tap(find.text('Explain a bill'));
     await settle(t);
-    expect(find.text('What did I pay for?'), findsOneWidget);
-    // one button; it offers the camera or the library (PDF, Word, picture)
+    expect(find.text('What did I\npay for?'), findsOneWidget);
+    // one button; it offers the camera, the photo library or a file (PDF, Word, picture)
     expect(find.text('Take a photo'), findsNothing);
-    await t.tap(find.text('Upload bill'));
+    await t.tap(find.text('Upload a bill'));
     await settle(t);
     expect(find.text('Take a photo'), findsOneWidget);
-    expect(find.text('Choose from library'), findsOneWidget);
+    expect(find.text('Choose a photo'), findsOneWidget);
+    expect(find.text('Choose a file'), findsOneWidget);
     expect(find.text('PDF, Word file or picture'), findsOneWidget);
     await t.tapAt(const Offset(20, 20)); // close the sheet
     await settle(t);
 
-    await t.tap(find.text('See an example'));
+    await t.tap(find.text('See an example first'));
+    await settle(t);
+    expect(find.text('Bill, explained'), findsOneWidget);
     await settle(t);
     expect(find.text('Line by line'), findsOneWidget);
     expect(find.text('Blood count and blood chemistry'), findsOneWidget);
     expect(find.text('Anti-sickness medicine'), findsOneWidget);
-    expect(find.textContaining('add up to the total'), findsOneWidget);
-    expect(find.textContaining('Most of this bill'), findsOneWidget);
+    expect(find.textContaining('add up to the total', findRichText: true), findsOneWidget);
+    expect(find.textContaining('No double charges found', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Most of this bill', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Nov 14, 2026'), findsOneWidget);
     expect(t.takeException(), isNull);
 
     final before = app.money.expenses.length;
-    await t.tap(find.text('Save to Money').first);
+    // the download button in the bar saves the bill to Money
+    await t.tap(find.byWidgetPredicate((w) => w is PPIconButton && w.label == 'Save to Money'));
     await settle(t);
     await t.tap(find.widgetWithText(PPButton, 'Save'));
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
@@ -71,6 +77,7 @@ void main() {
     expect(e.amount, 445.08);
     expect(e.category, 'vet');
     expect(e.note, contains('X-ray'));
+    expect(find.text('Bill, explained'), findsOneWidget); // stays on the explanation
     expect(Routes.bill, '/money/bill');
   });
 }

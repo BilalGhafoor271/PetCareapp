@@ -52,4 +52,5 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("com.google.mlkit:text-recognition:16.0.1") // offline bill reading (model inside the app)
+    // pet photo cut-out on the phone (model comes with Google Play services, no key, no upload)
 }

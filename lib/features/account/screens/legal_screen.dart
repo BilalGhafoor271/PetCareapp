@@ -2,16 +2,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/widgets.dart';
 import '../../../data/content.dart';
-import '../widgets/account_widgets.dart';
 
-/// Terms of use or privacy notice from content.json LEGAL. Arguments: 'terms' | 'privacy'.
+/// Terms of use or privacy notice (design 62, 63) from content.json LEGAL. Arguments: 'terms' | 'privacy'.
 class LegalScreen extends StatelessWidget {
   const LegalScreen({super.key});
 
-  /// The app is fully on-device, so lines written for the old web app are rewritten.
+  static const updated = 'Last updated Nov 30, 2026';
+
+  /// The app is fully on-device, so older lines are rewritten to the design's copy.
   static String _localise(String line) {
-    if (line.contains('AI provider') || line.contains('Ollama')) return 'Petlee AI runs fully on your phone. Your questions and photos are never sent anywhere.';
-    if (line.contains('browser')) return 'Everything is saved only on this phone.';
+    if (line.contains('AI provider') || line.contains('Ollama')) return 'The AI runs on your phone. Your questions and photos are never sent anywhere.';
+    if (line.startsWith('We keep your email') && !line.contains('on this phone')) return 'We keep your email, pets, health logs, bills, chats, reminders and settings — on this phone only.';
+    if (line.contains('browser') || line == 'Everything is saved only on this phone.') return 'Nothing is sold or shared. There is nothing on a server to sell.';
     return line;
   }
 
@@ -25,40 +27,31 @@ class LegalScreen extends StatelessWidget {
     final lines = ((legal?.length ?? 0) > 1 ? (legal![1] as List).cast<String>() : const <String>[]).map(_localise).toList();
     return PPSubPage(
       title: title,
+      gap: 0,
       children: [
-        PPEnter(
-          child: Text(title, style: PPText.screenTitle.copyWith(color: c.ink)),
-        ),
-        PPEnter(
-          index: 1,
-          child: PPCard(
-            child: Column(
-              children: [
-                for (final (i, l) in lines.indexed)
-                  Padding(
-                    padding: EdgeInsets.only(top: i == 0 ? 0 : 14),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 26,
-                          height: 26,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(color: c.soft, shape: BoxShape.circle),
-                          child: Text('${i + 1}', style: PPText.number(13, color: c.ink)),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(l, style: PPText.body.copyWith(color: c.ink)),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+        Text(title, style: PPText.d2.copyWith(color: c.ink)),
+        const SizedBox(height: 8),
+        Text(updated, style: PPText.xs.copyWith(color: c.muted)),
+        const SizedBox(height: 16),
+        for (final (i, l) in lines.indexed)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.line))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 24,
+                height: 24,
+                margin: const EdgeInsets.only(top: 0),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: c.soft, borderRadius: BorderRadius.circular(8)),
+                child: Text('${i + 1}', style: PPText.text(12, weight: 700, color: c.ink)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(l, style: PPText.text(15, height: 22.5, color: c.ink))),
+            ]),
           ),
-        ),
-        const FootNote('Petlee gives general guidance. It does not diagnose.'),
+        const SizedBox(height: 20),
+        Text('Petlee gives general guidance. It does not diagnose.', style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center),
       ],
     );
   }

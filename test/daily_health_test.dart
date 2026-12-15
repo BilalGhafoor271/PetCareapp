@@ -55,7 +55,7 @@ void main() {
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(AppScope(services: app, child: MaterialApp(theme: buildTheme(PPColors.light), home: const Scaffold(body: HealthTab()))));
     await t.pump(const Duration(milliseconds: 800));
-    expect(find.text('One tap is enough.'), findsOneWidget);
+    expect(find.textContaining('One tap is enough'), findsOneWidget);
     await t.tap(find.text('Not great'));
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('What do you notice?'), findsOneWidget);
@@ -67,6 +67,40 @@ void main() {
     expect(app.health.todayLog(pet.id)!.flags, isEmpty);
     expect(find.text('What do you notice?'), findsNothing);
     await t.pump(const Duration(seconds: 3));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('quick log: tap logs, tap again removes today\'s latest log', (t) async {
+    late AppServices app;
+    await t.runAsync(() async => app = await fresh());
+    final pet = app.pets.active!.id;
+    List<String> treats() => [for (final e in app.health.eventsOn(pet, DateTime.now())) if (e.kind == 'treat') e.id];
+    for (final id in treats()) {
+      app.health.removeEvent(id);
+    }
+    await t.binding.setSurfaceSize(const Size(430, 1600));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(AppScope(services: app, child: MaterialApp(theme: buildTheme(PPColors.light), home: const Scaffold(body: HealthTab()))));
+    await t.pump(const Duration(milliseconds: 800));
+    await t.tap(find.text('Treat'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(treats().length, 1);
+    expect(find.text('Just now'), findsOneWidget);
+    await t.tap(find.text('Treat'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(treats(), isEmpty);
+    expect(find.text('Treat removed'), findsOneWidget);
+    // two today: removing one goes back to the earlier one
+    final now = DateTime.now();
+    final earlier = now.subtract(Duration(minutes: (now.hour * 60 + now.minute).clamp(0, 30)));
+    app.health.logEvent(pet, 'treat', at: earlier);
+    app.health.logEvent(pet, 'treat');
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.text('Treat'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(treats().length, 1);
+    expect(app.health.lastEvent(pet, 'treat')!.at, earlier);
+    await t.pump(const Duration(seconds: 4));
     expect(t.takeException(), isNull);
   });
 }

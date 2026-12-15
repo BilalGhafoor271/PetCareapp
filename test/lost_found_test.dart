@@ -68,34 +68,39 @@ void main() {
     expect(store.lostById(other.id)!.area, isNot('x'));
   });
 
-  testWidgets('someone else\'s post: contact only through in-app messages', (tester) async {
+  testWidgets('someone else\'s post: Call when they gave a phone, otherwise Share; no fake chat', (tester) async {
     late AppServices app;
     await tester.runAsync(() async => app = await demo());
     final other = app.community.openLost().firstWhere((x) => !x.mine && x.isLost);
+    Future<void> open() async {
+      await tester.pumpWidget(AppScope(
+        services: app,
+        child: MaterialApp(
+          key: UniqueKey(),
+          theme: buildTheme(PPColors.light),
+          onGenerateRoute: (s) => MaterialPageRoute(settings: s, builder: communityRoutes[s.name]!),
+          initialRoute: Routes.lostDetail,
+          onGenerateInitialRoutes: (_) => [MaterialPageRoute(settings: RouteSettings(name: Routes.lostDetail, arguments: other.id), builder: communityRoutes[Routes.lostDetail]!)],
+        ),
+      ));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(AppScope(
-      services: app,
-      child: MaterialApp(
-        theme: buildTheme(PPColors.light),
-        onGenerateRoute: (s) => MaterialPageRoute(settings: s, builder: communityRoutes[s.name]!),
-        initialRoute: Routes.lostDetail,
-        onGenerateInitialRoutes: (_) => [MaterialPageRoute(settings: RouteSettings(name: Routes.lostDetail, arguments: other.id), builder: communityRoutes[Routes.lostDetail]!)],
-      ),
-    ));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.text('Call'), findsNothing);
-    expect(find.text('Text'), findsNothing);
-    final msg = find.text('Message ${other.by.split(' ').first}');
-    expect(msg, findsOneWidget);
-    await tester.ensureVisible(msg);
-    await tester.tap(msg);
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(app.community.threads.any((t) => t.peerType == 'lost' && t.peerId == other.id), isTrue);
+    final first = other.by.split(' ').first;
+    other.phone = '';
+    await open();
+    expect(find.text('Call $first', skipOffstage: false), findsNothing);
+    expect(find.text('Message $first', skipOffstage: false), findsNothing);
+    expect(find.text('Share', skipOffstage: false), findsOneWidget);
+    expect(find.text('Open in Google Maps', skipOffstage: false), findsOneWidget);
+
+    other.phone = '+92 300 1234567';
+    await open();
+    expect(find.text('Call $first', skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('QR tag finder view: message only, no call or phone', (tester) async {

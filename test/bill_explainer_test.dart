@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pawpilot/data/docx_text.dart';
+import 'package:pawpilot/services/docx_text.dart';
 import 'package:pawpilot/engine/bill_explainer.dart';
 import 'package:pawpilot/engine/bill_terms.dart';
 

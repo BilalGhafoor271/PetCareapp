@@ -24,7 +24,7 @@ class AiCheck {
   /// De-duplication key (same check saved twice on the same day is stored once).
   final String key;
 
-  String get kindLabel => switch (kind) { 'food' => 'Food safety', 'photo' => 'Photo check', _ => 'Symptom check' };
+  String get kindLabel => switch (kind) { 'food' => 'Food check', 'photo' => 'Photo check', _ => 'Symptom check' };
 
   Map<String, dynamic> toJson() => {'id': id, 'date': date.toIso8601String(), 'title': title, 'urgency': urgency, 'summary': summary, 'petId': petId, 'kind': kind, 'key': key};
 
@@ -94,6 +94,15 @@ class AiStore extends Repo {
   final Map<String, Map<String, dynamic>> _results = {}; // checkId -> TriageResult json
   final Map<String, List<ChatMsg>> _chats = {}; // petId -> messages
   final Map<String, List<String>> _memory = {}; // petId -> remembered facts
+  final Set<String> _savedConditions = {}; // starred health-library pages
+
+  // ---------------------------------------------------------------- saved library pages
+  bool isSaved(String conditionId) => _savedConditions.contains(conditionId);
+
+  void toggleSaved(String conditionId) {
+    _savedConditions.contains(conditionId) ? _savedConditions.remove(conditionId) : _savedConditions.add(conditionId);
+    save();
+  }
 
   // ---------------------------------------------------------------- cross-feature API
   /// Saved checks for a pet, newest first.
@@ -192,6 +201,7 @@ class AiStore extends Repo {
     _results.clear();
     _chats.clear();
     _memory.clear();
+    _savedConditions.clear();
   }
 
   @override
@@ -200,6 +210,7 @@ class AiStore extends Repo {
         'results': _results,
         'chats': _chats.map((k, v) => MapEntry(k, v.map((m) => m.toJson()).toList())),
         'memory': _memory,
+        'saved': _savedConditions.toList(),
       };
 
   @override
@@ -208,6 +219,7 @@ class AiStore extends Repo {
     ((j['results'] as Map?) ?? {}).forEach((k, v) => _results[k as String] = (v as Map).cast<String, dynamic>());
     ((j['chats'] as Map?) ?? {}).forEach((k, v) => _chats[k as String] = (v as List).map((e) => ChatMsg.fromJson((e as Map).cast<String, dynamic>())).toList());
     ((j['memory'] as Map?) ?? {}).forEach((k, v) => _memory[k as String] = (v as List).cast<String>());
+    _savedConditions.addAll(((j['saved'] as List?) ?? const []).cast<String>());
   }
 
   @override

@@ -44,32 +44,29 @@ class _BobState extends State<Bob> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Onboarding top bar: back · step dots · optional trailing (e.g. "Skip").
-class OnboardingBar extends StatelessWidget {
-  const OnboardingBar({super.key, required this.step, this.onBack, this.trailing});
-  final int step;
-  final VoidCallback? onBack;
-  final Widget? trailing;
+/// Underlined text link (design `.link`): ink, weight 600, underline in line2.
+class UnderlineLink extends StatelessWidget {
+  const UnderlineLink(this.text, {super.key, this.onTap, this.size = 13, this.padding = EdgeInsets.zero, this.semanticLabel, this.minSize = 44});
+  final String text;
+  final double minSize; // tap target; smaller inside running text
+  final VoidCallback? onTap;
+  final double size;
+  final EdgeInsets padding;
+  final String? semanticLabel;
+
+  static TextStyle style(BuildContext context, double size) => PPText.text(size, weight: 600, color: context.pp.ink).copyWith(
+        decoration: TextDecoration.underline,
+        decorationColor: context.pp.line2,
+        decorationThickness: 1.5,
+      );
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      SizedBox(
-        width: 72,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: PPIconButton(PPIcons.back, label: 'Back', square: true, onTap: onBack ?? () => Navigator.of(context).maybePop()),
-        ),
-      ),
-      Expanded(
-        child: Center(child: PPStepDots(step: step)),
-      ),
-      SizedBox(
-        width: 72,
-        child: Align(alignment: Alignment.centerRight, child: trailing ?? const SizedBox(width: 44)),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) => PPTap(
+        onTap: onTap,
+        semanticLabel: semanticLabel ?? text,
+        minSize: minSize,
+        child: Center(widthFactor: 1, heightFactor: 1, child: Padding(padding: padding, child: Text(text, style: style(context, size)))),
+      );
 }
 
 /// Settings list row with a coloured icon box, title, subtitle and chevron.
@@ -151,14 +148,14 @@ class ShowPasswordButton extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(right: 6),
+        padding: const EdgeInsets.only(right: 10),
         child: PPTap(
           onTap: onTap,
           semanticLabel: shown ? 'Hide password' : 'Show password',
           child: SizedBox(
             width: 44,
             height: 44,
-            child: Center(child: Text(shown ? 'Hide' : 'Show', style: PPText.label.copyWith(color: context.pp.ink2))),
+            child: Center(child: Text(shown ? 'Hide' : 'Show', style: PPText.text(13, weight: 600, color: context.pp.muted))),
           ),
         ),
       );

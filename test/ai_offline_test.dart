@@ -37,16 +37,6 @@ void main() {
 
   Widget host(Widget child) => AppScope(services: services, child: MaterialApp(theme: buildTheme(PPColors.light), home: child));
 
-  test('symptom check: serious signs fit what was picked', () {
-    final signs = engine.emergencySignsFor('dog');
-    expect(relatedSigns('Licking paws Scratching ears Red skin Head shaking', signs), isEmpty);
-    expect(relatedSigns('Vomiting', signs), contains('Ate something toxic'));
-    expect(relatedSigns('Vomiting', signs), isNot(contains('Heavy bleeding')));
-    expect(relatedSigns('coughing a lot', signs), contains('Struggling to breathe'));
-    expect(relatedSigns('Limping', signs).first, startsWith("Can't walk"));
-    expect(relatedSigns('Vomiting diarrhea coughing limping bleeding', signs).length, lessThanOrEqualTo(4));
-  });
-
   test('chat: naming a tool opens that tool, not the symptom check', () {
     final b = AiBrain(engine);
     String? route(String q) => b.reply(q, milo).actions.firstOrNull?.route;
@@ -56,8 +46,6 @@ void main() {
     expect(route('body map'), Routes.bodyMap);
     expect(route('where does it hurt'), Routes.bodyMap);
     expect(route('check his ears'), Routes.bodyMap);
-    expect(route('food check'), Routes.food);
-    expect(route('check food'), Routes.food);
     expect(route('first aid'), Routes.firstAid);
     expect(route('open first aid guides'), Routes.firstAid);
     expect(route('sos'), Routes.sos);

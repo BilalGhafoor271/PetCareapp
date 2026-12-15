@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Petlee colour tokens. One meaning per colour (see design/Petlee-Design.html, "Color · one meaning each"):
-///  - tan (Tangerine): the ONE next action on a screen (use at most once per screen)
-///  - sky: AI only
-///  - leaf: healthy / done
-///  - red (Alarm): emergency only
+/// Petlee colour tokens (design v2, "Petlee_Redesign.html" · tokens).
+/// Warm oat paper, ink for actions, one yolk accent for "the one thing to do", soft tints for meaning:
+///  - clay: notes, reminders · sage: calm info · moss: healthy / done · sky: AI and info
+///  - amber: due soon / watch · sos: emergency only
+/// Older names are kept and mapped onto the new palette (tan → yolk, leaf → moss, red → sos, soft → surface2).
 /// Use them through `context.pp` (e.g. `context.pp.ink`) so dark mode works automatically.
 @immutable
 class PPColors extends ThemeExtension<PPColors> {
@@ -12,88 +12,150 @@ class PPColors extends ThemeExtension<PPColors> {
     required this.ground,
     required this.surface,
     required this.soft,
+    required this.surface3,
     required this.line,
+    required this.line2,
     required this.ink,
     required this.ink2,
     required this.muted,
-    required this.tan,
-    required this.tanSoft,
-    required this.tanText,
-    required this.sky,
-    required this.skySoft,
-    required this.skyText,
-    required this.leaf,
-    required this.leafSoft,
-    required this.amberSoft,
-    required this.amberText,
-    required this.red,
-    required this.redSoft,
-    required this.redText,
     required this.onInk,
+    required this.btn,
+    required this.btnFg,
+    required this.clay,
+    required this.clayT,
+    required this.sage,
+    required this.sageT,
+    required this.moss,
+    required this.mossT,
+    required this.sky,
+    required this.skyT,
+    required this.amber,
+    required this.amberT,
+    required this.sos,
+    required this.sosT,
+    required this.tab,
+    required this.tabFg,
+    required this.mapLand,
+    required this.mapRoad,
+    required this.mapPark,
+    required this.mapWater,
     required this.isDark,
   });
 
-  final Color ground, surface, soft, line, ink, ink2, muted;
-  final Color tan, tanSoft, tanText;
-  final Color sky, skySoft, skyText;
-  final Color leaf, leafSoft;
-  final Color amberSoft, amberText;
-  final Color red, redSoft, redText;
+  /// bg, surface, surface2, surface3
+  final Color ground, surface, soft, surface3;
+  final Color line, line2;
 
-  /// Text/icon colour to use on top of [ink] backgrounds.
+  /// ink, ink2, ink3 (muted)
+  final Color ink, ink2, muted;
+
+  /// Text on ink ("inv").
   final Color onInk;
+
+  /// Main button background and its text (ink in light mode, yolk in dark mode).
+  final Color btn, btnFg;
+  final Color clay, clayT, sage, sageT, moss, mossT, sky, skyT, amber, amberT, sos, sosT;
+
+  /// Floating tab bar capsule and its idle icon colour.
+  final Color tab, tabFg;
+  final Color mapLand, mapRoad, mapPark, mapWater;
   final bool isDark;
 
+  /// The brand accent: the one thing to do on a screen.
+  static const yolk = Color(0xFFF5C443);
+  static const yolkDeep = Color(0xFFE9B020);
+
+  /// Always-dark ink used on yolk.
+  static const onYolk = Color(0xFF1F1B16);
+
+  // ---- older names, mapped onto the new palette
+  Color get surface2 => soft;
+  Color get ink3 => muted;
+  Color get tan => yolk;
+  Color get tanSoft => clayT;
+  Color get tanText => clay;
+  Color get skySoft => skyT;
+  Color get skyText => sky;
+  Color get leaf => moss;
+  Color get leafSoft => mossT;
+  Color get amberSoft => amberT;
+  Color get amberText => amber;
+  Color get red => sos;
+  Color get redSoft => sosT;
+  Color get redText => sos;
+
   static const light = PPColors(
-    ground: Color(0xFFEEF2E6),
-    surface: Color(0xFFFFFFFF),
-    soft: Color(0xFFF1F5EA),
-    line: Color(0xFFDCE3D2),
-    ink: Color(0xFF1F3A2E),
-    ink2: Color(0xFF4C5C51),
-    muted: Color(0xFF5B6B60),
-    tan: Color(0xFFFF8A3D),
-    tanSoft: Color(0xFFFFE6D3),
-    tanText: Color(0xFFA54B14),
-    sky: Color(0xFF2C6FBF),
-    skySoft: Color(0xFFDCEAF8),
-    skyText: Color(0xFF1F4F8A),
-    leaf: Color(0xFF2F7A4F),
-    leafSoft: Color(0xFFE3EAD8),
-    amberSoft: Color(0xFFFCEFD2),
-    amberText: Color(0xFF7A4E00),
-    red: Color(0xFFB42318),
-    redSoft: Color(0xFFFDE4E1),
-    redText: Color(0xFF9B1C12),
-    onInk: Color(0xFFFFFFFF),
+    ground: Color(0xFFF4EFE6),
+    surface: Color(0xFFFBF8F3),
+    soft: Color(0xFFECE5D9),
+    surface3: Color(0xFFE3DACB),
+    line: Color(0x171F1B16), // rgba(31,27,22,.09)
+    line2: Color(0x291F1B16), // rgba(31,27,22,.16)
+    ink: Color(0xFF1F1B16),
+    ink2: Color(0xFF5C544B),
+    muted: Color(0xFF8A8178),
+    onInk: Color(0xFFFBF8F3),
+    btn: Color(0xFF1F1B16),
+    btnFg: Color(0xFFFBF8F3),
+    clay: Color(0xFFC8643B),
+    clayT: Color(0xFFF3DDD0),
+    sage: Color(0xFF5E6B47),
+    sageT: Color(0xFFDFE5D3),
+    moss: Color(0xFF3F7350),
+    mossT: Color(0xFFD9E8D9),
+    sky: Color(0xFF3F6A86),
+    skyT: Color(0xFFDCE5EC),
+    amber: Color(0xFFA86B0C),
+    amberT: Color(0xFFF8E9C8),
+    sos: Color(0xFFC2372B),
+    sosT: Color(0xFFF6DAD5),
+    tab: Color(0xFF1F1B16),
+    tabFg: Color(0xFFA69C8F),
+    mapLand: Color(0xFFE8E1D3),
+    mapRoad: Color(0xFFFBF8F3),
+    mapPark: Color(0xFFD5DEC4),
+    mapWater: Color(0xFFCFDCE3),
     isDark: false,
   );
 
-  /// "Dark appearance" values from the design system.
   static const dark = PPColors(
-    ground: Color(0xFF111A15),
-    surface: Color(0xFF1A2620),
-    soft: Color(0xFF22302A),
-    line: Color(0xFF2C3B33),
-    ink: Color(0xFFE8EFE6),
-    ink2: Color(0xFFB9C8BE),
-    muted: Color(0xFF9DB0A3),
-    tan: Color(0xFFFF9A57),
-    tanSoft: Color(0xFF3A2A1E),
-    tanText: Color(0xFFFFB98A),
-    sky: Color(0xFF7FB3EE),
-    skySoft: Color(0xFF1C2B3D),
-    skyText: Color(0xFFA9CBF3),
-    leaf: Color(0xFF6FBF8E),
-    leafSoft: Color(0xFF1E3127),
-    amberSoft: Color(0xFF3A2F17),
-    amberText: Color(0xFFF2C46B),
-    red: Color(0xFFFF8A80),
-    redSoft: Color(0xFF3A1F1D),
-    redText: Color(0xFFFFB4AB),
-    onInk: Color(0xFF111A15),
+    ground: Color(0xFF171411),
+    surface: Color(0xFF221E1A),
+    soft: Color(0xFF2C2722),
+    surface3: Color(0xFF38312A),
+    line: Color(0x14FFF0DC), // rgba(255,240,220,.08)
+    line2: Color(0x26FFF0DC), // rgba(255,240,220,.15)
+    ink: Color(0xFFF4EFE6),
+    ink2: Color(0xFFBDB3A6),
+    muted: Color(0xFF8C8277),
+    onInk: Color(0xFF171411),
+    btn: Color(0xFFF5C443),
+    btnFg: Color(0xFF1F1B16),
+    clay: Color(0xFFE8875C),
+    clayT: Color(0xFF3A271D),
+    sage: Color(0xFFAAB78F),
+    sageT: Color(0xFF2A2F22),
+    moss: Color(0xFF8CC49A),
+    mossT: Color(0xFF1F2E23),
+    sky: Color(0xFF93B9D4),
+    skyT: Color(0xFF1D2830),
+    amber: Color(0xFFEBB451),
+    amberT: Color(0xFF382B14),
+    sos: Color(0xFFF2654F),
+    sosT: Color(0xFF3D1C17),
+    tab: Color(0xFFF4EFE6),
+    tabFg: Color(0xFF6E655B),
+    mapLand: Color(0xFF25211C),
+    mapRoad: Color(0xFF332D27),
+    mapPark: Color(0xFF2A3124),
+    mapWater: Color(0xFF1E2930),
     isDark: true,
   );
+
+  /// Card shadow from the design (`--shadow`).
+  List<BoxShadow> get shadow => isDark
+      ? const [BoxShadow(color: Color(0xCC000000), blurRadius: 30, spreadRadius: -18, offset: Offset(0, 10))]
+      : const [BoxShadow(color: Color(0x593C2814), blurRadius: 30, spreadRadius: -18, offset: Offset(0, 10))];
 
   @override
   PPColors copyWith() => this;

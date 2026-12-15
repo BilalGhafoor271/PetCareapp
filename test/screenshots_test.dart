@@ -72,7 +72,6 @@ void main() {
       ('14_settings', Routes.settings, null),
       ('15_studio', Routes.studio, pet),
       ('17_tag', Routes.tag, pet),
-      ('19_food', Routes.food, null),
     ]) {
       nav.pushNamed(route, arguments: arg);
       await shot(name);

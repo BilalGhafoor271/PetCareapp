@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/routes.dart';
+import 'screens/companion_screen.dart';
 import 'screens/family_screen.dart';
 import 'screens/inbox_screen.dart';
 import 'screens/legal_screen.dart';
@@ -26,6 +27,7 @@ final Map<String, WidgetBuilder> accountRoutes = {
   Routes.family: (_) => const FamilyScreen(),
   Routes.notifications: (_) => const NotificationsScreen(),
   Routes.aiSettings: (_) => const AiSettingsScreen(),
+  Routes.companion: (_) => const CompanionScreen(),
   Routes.region: (_) => const RegionScreen(),
   Routes.privacy: (_) => const PrivacyScreen(),
   Routes.legal: (_) => const LegalScreen(),

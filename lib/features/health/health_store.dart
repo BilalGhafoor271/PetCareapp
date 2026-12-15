@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
-import '../../core/icons.dart';
 import '../../data/app_services.dart';
 import '../../data/content.dart';
 import '../../data/pets_store.dart';
 import '../../data/repo.dart';
+import '../../core/icons/line_icons.dart';
 
 // ============================================================================ content helpers
 
@@ -99,15 +99,15 @@ class CareTask {
 const kCareKinds = ['walk', 'food', 'water', 'play', 'litter', 'groom', 'teeth', 'med', 'other'];
 
 String careIcon(String kind) => switch (kind) {
-      'walk' => PPIcons.walk,
-      'food' => PPIcons.food,
-      'water' => PPIcons.water,
-      'play' => PPIcons.paw,
-      'litter' => PPIcons.house,
-      'groom' => PPIcons.heart,
-      'teeth' => PPIcons.star,
-      'med' => PPIcons.pill,
-      _ => PPIcons.check,
+      'walk' => PPLineIcons.walk,
+      'food' => PPLineIcons.food,
+      'water' => PPLineIcons.water,
+      'play' => PPLineIcons.paw,
+      'litter' => PPLineIcons.house,
+      'groom' => PPLineIcons.heart,
+      'teeth' => PPLineIcons.star,
+      'med' => PPLineIcons.pill,
+      _ => PPLineIcons.check,
     };
 
 /// A care reminder (check-up, booster, flea treatment...). Repeats every [every] days (0 = once).
@@ -126,14 +126,14 @@ class Reminder {
   String notes;
 
   String get icon => switch (kind) {
-        'checkup' => PPIcons.plan,
-        'vaccine' => PPIcons.shot,
-        'flea' => PPIcons.shield,
-        'heartworm' => PPIcons.heart,
-        'worm' || 'med' => PPIcons.pill,
-        'dental' => PPIcons.star,
-        'nail' => PPIcons.paw,
-        _ => PPIcons.bell,
+        'checkup' => PPLineIcons.plan,
+        'vaccine' => PPLineIcons.shot,
+        'flea' => PPLineIcons.shield,
+        'heartworm' => PPLineIcons.heart,
+        'worm' || 'med' => PPLineIcons.pill,
+        'dental' => PPLineIcons.star,
+        'nail' => PPLineIcons.paw,
+        _ => PPLineIcons.bell,
       };
 
   int get daysLeft => _daysBetween(DateTime.now(), due);
@@ -471,12 +471,20 @@ class HealthStore extends Repo {
     }
   }
 
-  /// Today's checklist, sorted by time, with [CareTask.done] filled in.
+  /// Today's checklist in the family's order (new tasks go in by time; the list can be dragged into
+  /// any order on the Daily care screen), with [CareTask.done] filled in.
   List<CareTask> careTasks(String petId) {
     final done = _careDone[petId]?[todayIso()] ?? const [];
-    final list = _defs(petId).map((t) => t.copy(done: done.contains(t.id))).toList();
-    list.sort((a, b) => (a.time ?? '99').compareTo(b.time ?? '99'));
-    return list;
+    return _defs(petId).map((t) => t.copy(done: done.contains(t.id))).toList();
+  }
+
+  /// Move a checklist task from [from] to [to] (indexes in [careTasks]).
+  void reorderCare(String petId, int from, int to) {
+    final list = _care[petId] ??= _defs(petId);
+    if (from < 0 || from >= list.length) return;
+    final t = list.removeAt(from);
+    list.insert(to.clamp(0, list.length), t);
+    save();
   }
 
   // ---------------------------------------------------------------- one-tap daily logs
@@ -520,6 +528,25 @@ class HealthStore extends Repo {
     save();
   }
 
+  /// Whether care task [taskId] is ticked off on [day] (today when null).
+  bool isCareDone(String petId, String taskId, [DateTime? day]) => (_careDone[petId]?[isoDate(day ?? DateTime.now())] ?? const []).contains(taskId);
+
+  /// Tick care task [taskId] off for today and log it like the matching quick log (Breakfast → Fed),
+  /// so the history stays right. Does nothing if it is already done. Returns the log, if one was added.
+  CareEvent? completeCareTask(String petId, String taskId, {String? by, DateTime? at}) {
+    final task = _defs(petId).where((t) => t.id == taskId).firstOrNull;
+    if (task == null || isCareDone(petId, taskId)) return null;
+    _careDone.putIfAbsent(petId, () => {}).putIfAbsent(todayIso(), () => []).add(taskId);
+    final kind = kQuickLogs.where((q) => q.$4 == task.kind && q.$4.isNotEmpty).map((q) => q.$1).firstOrNull;
+    CareEvent? e;
+    if (kind != null) {
+      e = CareEvent(id: newId('ev'), petId: petId, kind: kind, at: at ?? DateTime.now(), by: by, taskId: taskId);
+      _events.add(e);
+    }
+    save();
+    return e;
+  }
+
   void toggleCare(String petId, String taskId) {
     final day = _careDone.putIfAbsent(petId, () => {}).putIfAbsent(todayIso(), () => []);
     day.contains(taskId) ? day.remove(taskId) : day.add(taskId);
@@ -550,7 +577,13 @@ class HealthStore extends Repo {
   void saveCareTask(CareTask t) {
     final list = _care[t.petId] ??= _defs(t.petId);
     final i = list.indexWhere((x) => x.id == t.id);
-    i < 0 ? list.add(t) : list[i] = t;
+    if (i >= 0) {
+      list[i] = t;
+    } else {
+      // a new task goes in at its time of day
+      final at = list.indexWhere((x) => (x.time ?? '99').compareTo(t.time ?? '99') > 0);
+      at < 0 ? list.add(t) : list.insert(at, t);
+    }
     save();
   }
 
@@ -719,8 +752,9 @@ class HealthStore extends Repo {
   }
 
   void markVaccineGiven(Vaccine v) {
+    final gap = v.due.difference(v.given).inDays; // keep the vaccine's own interval (e.g. rabies every 3 years)
     v.given = _dateOnly(DateTime.now());
-    v.due = v.given.add(const Duration(days: 365));
+    v.due = v.given.add(Duration(days: gap >= 28 ? gap : 365));
     for (final r in reminders.where((r) => r.petId == v.petId && !r.archived && r.title.toLowerCase().startsWith(v.name.toLowerCase()))) {
       r.history.insert(0, DateTime.now());
       r.due = v.due;

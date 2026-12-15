@@ -38,11 +38,11 @@ void main() {
     await settle(t);
 
     // 1. Log-in is the first screen
-    expect(find.text('Welcome back'), findsOneWidget);
-    await tapText(t, 'Create an account');
+    expect(find.text('Welcome back.'), findsOneWidget);
+    await tapText(t, 'Create account');
 
     // 2. Sign up
-    await t.enterText(find.widgetWithText(TextField, 'e.g. Sara'), 'Nadia');
+    await t.enterText(find.byType(TextField).first, 'Nadia'); // your name (no placeholder)
     await t.enterText(find.widgetWithText(TextField, 'you@example.com'), 'nadia@example.com');
     await t.enterText(find.widgetWithText(TextField, 'At least 8 characters'), 'goodpass1');
     await t.enterText(find.widgetWithText(TextField, 'Type it again'), 'goodpass1');
@@ -69,17 +69,17 @@ void main() {
     await settle(t, 20);
 
     // 4. New user lands on "add your pet"
-    expect(find.textContaining('Who are we caring'), findsOneWidget);
+    expect(find.text("Who's joining?"), findsOneWidget);
     expect(app.account.name, 'Nadia');
 
     // 5. Sign out, then "Forgot password?" with the code
     await t.runAsync(() => app.signOut());
     await settle(t, 20);
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
     await tapText(t, 'Forgot password?');
     expect(find.text('Forgot password'), findsWidgets);
     await t.enterText(find.widgetWithText(TextField, 'you@example.com'), 'nadia@example.com');
-    await t.enterText(find.widgetWithText(TextField, 'e.g. K7QD-M2PX-9HTA'), code);
+    await t.enterText(find.widgetWithText(TextField, 'K7QD-M2PX-9HTA'), code);
     await t.enterText(find.widgetWithText(TextField, 'At least 8 characters'), 'brandnew22');
     await t.runAsync(() async {
       await t.tap(find.text('Set new password'));
