@@ -64,7 +64,6 @@ class RemindersScreen extends StatelessWidget {
           ]),
         ],
         const Gap(16),
-        Text('Reminders pop up on this phone even when Petlee is closed.', textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
       ],
     );
   }
@@ -419,7 +418,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
             Navigator.pop(context);
           }),
           const Gap(12),
-          Text('General guidance, not a diagnosis. Costs are typical ranges and differ by area.', style: PPText.xs.copyWith(color: c.muted)),
+          Text('Costs are typical ranges and differ by area.', style: PPText.xs.copyWith(color: c.muted)),
         ],
       ),
     );

@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../core/avatar/roaming_pet.dart';
 import 'package:flutter/services.dart';
 
 import '../core/widgets/widgets.dart';
@@ -50,7 +52,7 @@ class _MainShellState extends State<MainShell> {
               ),
             ),
           ),
-          Positioned(left: 16, right: 16, bottom: 26 + MediaQuery.paddingOf(context).bottom * .3, child: PPTabBar(current: _tab, onSelect: goTo)),
+          Positioned(left: 16, right: 16, bottom: 26 + MediaQuery.paddingOf(context).bottom * .3, child: PetPerch(ground: true, child: PPTabBar(current: _tab, onSelect: goTo))),
         ]),
       ),
     );

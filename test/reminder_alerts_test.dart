@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/data/reminder_alerts.dart';
+import 'package:pawpilot/services/reminder_alerts.dart';
 import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

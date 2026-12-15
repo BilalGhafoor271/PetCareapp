@@ -108,16 +108,16 @@ void main() {
       }
     }
 
-    await open('09_search', Routes.search, ['Pets, guides, symptoms…', 'Cancel', 'PETS', 'Milo', 'JUMP TO', 'Symptom check', "Where's the problem?", 'Emergency (SOS)', 'RECENT', 'Search works offline, on this phone.']);
+    await open('09_search', Routes.search, ['Pets, guides, symptoms…', 'Cancel', 'PETS', 'Milo', 'JUMP TO', 'Symptom check', "Where's the problem?", 'Emergency (SOS)', 'RECENT']);
     await open('10_inbox', Routes.inbox, ['Notifications', 'new', 'Notification settings']);
     await open('57_family', Routes.family, ['Family and helpers', 'Sara (you)', 'Owner', 'Ali Khan', 'logs this month', 'Add a person']);
     await open('58_notifs', Routes.notifications, ['Choose what Petlee reminds you about.', 'Medicines and vaccines', 'Meals, walks and water', 'Lost pets near you', 'Messages', 'Check-in time', '7:00 PM', 'Quiet hours']);
-    await open('59_aiSettings', Routes.aiSettings, ['Runs on your phone', 'AI memory', 'What it remembers', 'facts', 'Clear AI history']);
+    await open('59_aiSettings', Routes.aiSettings, ['AI memory', 'What it remembers', 'facts', 'Clear AI history']);
     await open('60_region', Routes.region, ['Weight unit', 'Kilograms (kg)', 'Region sets your currency', 'United States', 'USD · \$ · miles', 'GB']);
-    await open('61_privacy', Routes.privacy, ['Your data lives on this phone.', 'Pets and profiles', '2 pets', 'Health logs', 'Money', 'Photos and documents', 'Export my data', 'Delete account and all data']);
+    await open('61_privacy', Routes.privacy, ['Your data is safe with you.', 'Pets and profiles', '2 pets', 'Health logs', 'Money', 'Photos and documents', 'Export my data', 'Delete account and all data']);
     await open('62_terms', Routes.legal, ['Terms of use', 'Last updated Nov 30, 2026', 'It does not diagnose.'], 'terms');
     await open('63_privacyNotice', Routes.legal, ['Privacy notice', 'on this phone only', 'Nothing is sold or shared.'], 'privacy');
-    await open('56_settings', Routes.settings, ['Settings', 'Sara', 'sara@example.com', 'YOUR PETS', 'Edit photo', 'Edit details', 'Allergic to chicken', 'Add another pet', 'APPEARANCE', 'Match phone', 'APP', 'Ali and Mom help with check-ins', 'check-in at 7:00 PM', 'Runs on this phone · memory on', 'United States · kg', 'QR tags', 'Milo and Miso', 'Privacy notice', 'Log out', 'made for Milo, Miso and friends']);
+    await open('56_settings', Routes.settings, ['Settings', 'Sara', 'sara@example.com', 'YOUR PETS', 'Edit photo', 'Edit details', 'Allergic to chicken', 'Add another pet', 'APPEARANCE', 'Match phone', 'APP', 'Ali and Mom help with check-ins', 'check-in at 7:00 PM', 'Memory on', 'United States · kg', 'QR tags', 'Milo and Miso', 'Privacy notice', 'Log out', 'made for Milo, Miso and friends']);
 
     // Appearance: Light / Dark / Match phone change and save the theme.
     for (final (label, value) in [('Dark', 'dark'), ('Match phone', 'system'), ('Light', 'light')]) {

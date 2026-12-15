@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/avatar_catalog.dart';
 import '../../../core/avatar/pet_avatar.dart';
-import '../../../core/avatar/pet_photo.dart';
 import '../../../core/avatar/sample_photos.dart';
 import '../../../core/format.dart';
 import '../../../core/routes.dart';
@@ -29,7 +29,7 @@ class SettingsScreen extends StatelessWidget {
         children: [
           PPField(label: 'Name', controller: name, textInputAction: TextInputAction.next),
           const SizedBox(height: 14),
-          PPField(label: 'Phone', controller: phone, keyboardType: TextInputType.phone, helper: 'Kept only on this phone. Never shown to other people.'),
+          PPField(label: 'Phone', controller: phone, keyboardType: TextInputType.phone),
           const SizedBox(height: 14),
           PPField(label: 'Email', hint: a.email, helper: 'Your email is how you sign in, so it cannot be changed here.'),
           const SizedBox(height: 18),
@@ -45,7 +45,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           PPButton(
-            app.hasRecoveryCode() ? 'Password and recovery code' : 'Get a recovery code',
+            app.online && !app.isDemo ? 'Change password' : (app.hasRecoveryCode() ? 'Password and recovery code' : 'Get a recovery code'),
             kind: PPButtonKind.outline,
             icon: PPIcons.lock,
             height: 48,
@@ -123,6 +123,13 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  static String _companionSummary(AppServices app) {
+    if (!app.account.companion) return 'Off. A pet that walks around the app';
+    final pet = app.pets.active;
+    final s = companionFor(app.account.companionId, photoPath: pet?.photoPath, species: pet?.species ?? 'dog');
+    return s == null ? 'On' : 'On · ${s.label}';
+  }
+
   static String _notifSummary(bool meds, bool checkIn, String time) {
     final s = [if (meds) 'Meds, vaccines', if (checkIn) 'check-in at ${time12(time)}'].join(', ');
     return s.isEmpty ? 'Off' : s[0].toUpperCase() + s.substring(1);
@@ -190,6 +197,13 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () => Navigator.pushNamed(context, Routes.family),
                 ),
                 PPListRow(
+                  leading: PPIconBox(PPIcons.paw, background: c.clayT, color: c.clay),
+                  title: 'Walking companion',
+                  subtitle: _companionSummary(app),
+                  chevron: true,
+                  onTap: () => Navigator.pushNamed(context, Routes.companion),
+                ),
+                PPListRow(
                   leading: PPIconBox(PPIcons.bell, background: c.amberT, color: c.amber),
                   title: 'Reminders and notifications',
                   subtitle: _notifSummary(a.notifyReminders, a.notifyDailyCheckIn, a.checkInTime),
@@ -199,7 +213,7 @@ class SettingsScreen extends StatelessWidget {
                 PPListRow(
                   leading: PPIconBox(PPIcons.ask, background: PPColors.yolk, color: c.amber),
                   title: 'Petlee AI',
-                  subtitle: 'Runs on this phone · memory ${a.aiMemory ? 'on' : 'off'}',
+                  subtitle: 'Memory ${a.aiMemory ? 'on' : 'off'}',
                   chevron: true,
                   onTap: () => Navigator.pushNamed(context, Routes.aiSettings),
                 ),
@@ -252,15 +266,19 @@ Future<void> deleteAccountFlow(BuildContext context) async {
   final ok = await confirmPP(
     context,
     title: 'Delete your account?',
-    message: 'This removes your pets, health logs, bills and settings from this phone. It cannot be undone. Export your data first if you want a copy.',
+    message: 'This removes your account and your pets, health logs, bills and settings, from this phone and online. It cannot be undone. Export your data first if you want a copy.',
     confirm: 'Delete everything',
     danger: true,
   );
   if (!ok || !context.mounted) return;
   final app = context.appRead;
   final nav = Navigator.of(context);
+  final err = await app.deleteAccount();
+  if (err != null) {
+    if (context.mounted) toastPP(context, err);
+    return;
+  }
   await AccountLocal.of(app).wipe();
-  await app.deleteAccount();
   nav.popUntil((r) => r.isFirst);
 }
 
@@ -321,14 +339,7 @@ class _PetCard extends StatelessWidget {
   final String unit;
   final VoidCallback onMenu;
 
-  Future<void> _photo(BuildContext context) async {
-    final pets = context.appRead.pets;
-    final choice = await choosePetPhoto(context, petId: pet.id, petName: pet.name, current: pet.photoPath, avatar: pet.avatar, species: pet.species, breed: pet.breed);
-    if (choice == null) return;
-    pet.photoPath = choice is PetPhotoPicked ? choice.path : null;
-    if (choice is PetPhotoPicked && choice.avatar != null) pet.avatar = choice.avatar!;
-    pets.update(pet);
-  }
+  void _photo(BuildContext context) => Navigator.pushNamed(context, Routes.studio, arguments: pet.id);
 
   @override
   Widget build(BuildContext context) {
@@ -347,7 +358,7 @@ class _PetCard extends StatelessWidget {
           Row(children: [
             PPTap(
               onTap: () => _photo(context),
-              semanticLabel: pet.photoPath == null ? 'Add a photo of ${pet.name}' : 'Change ${pet.name}\'s photo',
+              semanticLabel: 'Change ${pet.name}\'s avatar',
               child: Stack(clipBehavior: Clip.none, children: [
                 PetAvatar(spec: pet.avatar, photo: pet.photoPath, size: 64, background: petTint(pet.species, name: pet.name, chosen: pet.photoBg), animate: false, label: "${pet.name}'s photo"),
                 Positioned(

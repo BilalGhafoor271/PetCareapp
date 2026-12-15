@@ -392,8 +392,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 const SizedBox(width: 8),
                 PPIconButton(PPIcons.up, label: 'Send', size: 50, iconSize: 22, background: c.btn, color: c.btnFg, border: false, onTap: () => _send(t.id)),
               ]),
-              const SizedBox(height: 10),
-              Text('Sample conversation · stays on this phone', style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center),
             ]),
           ),
         ]),

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/avatar/avatar_spec.dart';
@@ -8,8 +10,9 @@ import '../../data/app_services.dart';
 import '../../data/content.dart';
 import '../../data/repo.dart';
 
-// All community data is local demo data (no backend). Neighbours, rooms and rescues are seeded;
-// the user's own posts, replies, reports, messages, bookings and tag settings are saved on the device.
+// Lost & found is shared with everyone through the online database ([LostRemote]). The rest of the
+// community (rooms, the user's own posts, reports and tag settings) is the user's own data. Sample
+// neighbours, posts, listings and chats exist only in the demo account used by the tests.
 
 DateTime _d(dynamic v) => v is String ? parseIso(v) : DateTime.now();
 List<Map<String, dynamic>> _maps(dynamic v) => ((v as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
@@ -101,6 +104,7 @@ class LostPet {
     this.since,
     this.lat,
     this.lng,
+    this.synced = true,
   })  : avatar = avatar ?? AvatarSpec.forSpecies(species),
         sightings = sightings ?? [];
 
@@ -122,7 +126,8 @@ class LostPet {
   final String looks; // short description for lists: "ginger cat"
   final String? photo; // a photo on this phone (own found reports)
   final int? since; // year the poster joined
-  double? lat, lng; // where it was last seen / found (own posts); sample posts are placed around you
+  double? lat, lng; // where it was last seen / found
+  bool synced; // false: the user's own post is not in the online database yet (made offline)
 
   /// "Luna · ginger cat", or just the name.
   String get title => looks.isEmpty ? name : '$name · $looks';
@@ -134,15 +139,39 @@ class LostPet {
         'id': id, 'kind': kind, 'name': name, 'species': species, 'area': area, 'when': when.toIso8601String(), 'desc': desc, 'distKm': distKm,
         'by': by, 'phone': phone, 'avatar': avatar.toJson(), 'status': status, 'petId': petId, 'mine': mine, 'sightings': sightings.map((s) => s.toJson()).toList(),
         if (looks.isNotEmpty) 'looks': looks, if (photo != null) 'photo': photo, if (since != null) 'since': since,
-        if (lat != null) 'lat': lat, if (lng != null) 'lng': lng,
+        if (lat != null) 'lat': lat, if (lng != null) 'lng': lng, if (!synced) 'synced': false,
       };
   factory LostPet.fromJson(Map<String, dynamic> j) => LostPet(
         id: j['id'], kind: j['kind'] ?? 'lost', name: j['name'] ?? '', species: j['species'] ?? 'dog', area: j['area'] ?? '', when: _d(j['when']), desc: j['desc'] ?? '',
         distKm: (j['distKm'] as num?)?.toDouble() ?? 0.5, by: j['by'] ?? '', phone: j['phone'] ?? '', avatar: _av(j['avatar']), status: j['status'] ?? 'open',
         petId: j['petId'], mine: j['mine'] ?? false, sightings: _maps(j['sightings']).map(Reply.fromJson).toList(),
         looks: j['looks'] ?? '', photo: j['photo'] as String?, since: j['since'] as int?,
-        lat: (j['lat'] as num?)?.toDouble(), lng: (j['lng'] as num?)?.toDouble(),
+        lat: (j['lat'] as num?)?.toDouble(), lng: (j['lng'] as num?)?.toDouble(), synced: j['synced'] ?? true,
       );
+}
+
+/// The online Lost & found (Supabase), so every user sees every report. Set by AppServices when the
+/// user is signed in to an online account; null in the demo account and tests (phone only).
+abstract class LostRemote {
+  /// The signed-in user's id (to tell their own reports apart).
+  String? get myId;
+
+  /// Open reports, and ones reunited in the last month, each with its sightings.
+  Future<List<Map<String, dynamic>>> fetchLost();
+  Future<bool> putLost(Map<String, dynamic> row);
+  Future<bool> setLost(String id, Map<String, dynamic> changes);
+  Future<bool> removeLost(String id);
+  Future<bool> addLostSighting(String reportId, String byName, String text);
+}
+
+/// A random UUID (v4), so a report has the same id on the phone and online.
+String newUuid() {
+  final r = math.Random.secure();
+  final b = List<int>.generate(16, (_) => r.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
 }
 
 class AdoptListing {
@@ -308,6 +337,76 @@ class CommunityStore extends Repo {
   /// Last place the map was centred on (the phone's location when allowed).
   double? mapLat, mapLng;
 
+  /// The shared online Lost & found, or null (phone only).
+  LostRemote? remote;
+  bool _refreshing = false;
+
+  static Map<String, dynamic> _row(LostPet l) => {
+        'id': l.id, 'kind': l.kind, 'name': l.name, 'species': l.species, 'looks': l.looks, 'area': l.area, 'description': l.desc,
+        'phone': l.phone, 'poster_name': l.by, 'avatar': l.avatar.toJson(), 'pet_id': l.petId, 'lat': l.lat, 'lng': l.lng, 'status': l.status,
+        'created_at': l.when.toUtc().toIso8601String(),
+      };
+
+  LostPet _fromRow(Map<String, dynamic> r, String? me, LostPet? local) {
+    final lat = (r['lat'] as num?)?.toDouble(), lng = (r['lng'] as num?)?.toDouble();
+    final mine = me != null && r['user_id'] == me;
+    final sightings = [
+      for (final x in _maps(r['lost_found_sightings']))
+        Reply(by: '${x['by_name'] ?? ''}', text: '${x['text'] ?? ''}', t: _d(x['created_at']), mine: me != null && x['user_id'] == me),
+    ];
+    return LostPet(
+      id: r['id'] as String,
+      kind: r['kind'] as String? ?? 'lost',
+      name: r['name'] as String? ?? '',
+      species: r['species'] as String? ?? 'dog',
+      area: r['area'] as String? ?? '',
+      when: _d(r['created_at']),
+      desc: r['description'] as String? ?? '',
+      distKm: lat != null && lng != null && mapLat != null && mapLng != null ? kmBetween(mapLat!, mapLng!, lat, lng) : 0,
+      by: r['poster_name'] as String? ?? '',
+      phone: r['phone'] as String? ?? '',
+      avatar: _av(r['avatar']),
+      status: r['status'] as String? ?? 'open',
+      petId: mine ? (r['pet_id'] as String? ?? local?.petId) : null,
+      mine: mine,
+      sightings: sightings,
+      looks: r['looks'] as String? ?? '',
+      photo: mine ? local?.photo : null,
+      lat: lat,
+      lng: lng,
+    );
+  }
+
+  /// Loads every report from the online Lost & found (and sends the user's reports made offline).
+  Future<void> refreshLost() async {
+    final rem = remote;
+    if (rem == null || _refreshing) return;
+    _refreshing = true;
+    try {
+      for (final l in lost.where((l) => l.mine && !l.synced).toList()) {
+        if (await rem.putLost(_row(l))) l.synced = true;
+      }
+      final rows = await rem.fetchLost();
+      final me = rem.myId;
+      final local = {for (final l in lost) l.id: l};
+      final fresh = [for (final r in rows) _fromRow(r, me, local[r['id']])];
+      final ids = fresh.map((l) => l.id).toSet();
+      final pending = lost.where((l) => l.mine && !l.synced && !ids.contains(l.id));
+      lost
+        ..clear()
+        ..addAll([...pending, ...fresh]);
+      // the pet tag's "lost" switch follows the user's open reports
+      for (final t in tags.entries) {
+        t.value.lost = lost.any((l) => l.mine && l.open && l.isLost && l.petId == t.key);
+      }
+      save();
+    } catch (e) {
+      debugPrint('Lost & found: could not refresh: $e');
+    } finally {
+      _refreshing = false;
+    }
+  }
+
 
   // ------------------------------------------------------------------ cross-feature API
 
@@ -424,7 +523,7 @@ class CommunityStore extends Repo {
       if (open != null) return open;
     }
     final l = LostPet(
-      id: newId('l'),
+      id: newUuid(),
       kind: kind,
       name: name,
       species: species,
@@ -441,10 +540,20 @@ class CommunityStore extends Repo {
       photo: photo,
       lat: lat,
       lng: lng,
+      synced: remote == null,
     );
     lost.insert(0, l);
     if (petId != null && kind == 'lost') tagFor(petId).lost = true;
     save();
+    final rem = remote;
+    if (rem != null) {
+      unawaited(rem.putLost(_row(l)).then((ok) {
+        if (ok) {
+          l.synced = true;
+          save();
+        }
+      }));
+    }
     return l;
   }
 
@@ -456,6 +565,7 @@ class CommunityStore extends Repo {
       ..area = area.trim()
       ..desc = desc.trim();
     save();
+    _push(l, {'area': l.area, 'description': l.desc});
   }
 
   void addSighting(String lostId, String text, String by) {
@@ -463,6 +573,7 @@ class CommunityStore extends Repo {
     if (l == null) return;
     l.sightings.add(Reply(by: by, text: text.trim(), t: DateTime.now(), mine: true));
     save();
+    unawaited(remote?.addLostSighting(l.id, by, text.trim()));
   }
 
   void markReunited(String lostId) {
@@ -471,6 +582,23 @@ class CommunityStore extends Repo {
     l.status = 'reunited';
     if (l.petId != null) tags[l.petId!]?.lost = false;
     save();
+    if (l.mine) _push(l, {'status': 'reunited'});
+  }
+
+  /// Sends a change to one of the user's own reports. A report not saved online yet is sent whole.
+  void _push(LostPet l, Map<String, dynamic> change) {
+    final rem = remote;
+    if (rem == null) return;
+    if (l.synced) {
+      unawaited(rem.setLost(l.id, change));
+    } else {
+      unawaited(rem.putLost(_row(l)).then((ok) {
+        if (ok) {
+          l.synced = true;
+          save();
+        }
+      }));
+    }
   }
 
   void deleteLost(String lostId) {
@@ -479,6 +607,7 @@ class CommunityStore extends Repo {
     if (l.petId != null) tags[l.petId!]?.lost = false;
     lost.remove(l);
     save();
+    if (l.synced) unawaited(remote?.removeLost(l.id));
   }
 
   /// The user's open lost report for one of their pets.
@@ -715,7 +844,8 @@ class CommunityStore extends Repo {
   Map<String, dynamic> toJson() => {
         'rooms': rooms.map((x) => x.toJson()).toList(),
         'posts': posts.map((x) => x.toJson()).toList(),
-        'lost': lost.map((x) => x.toJson()).toList(),
+        // with the online Lost & found, others' reports are loaded from it, not kept in the user's data
+        'lost': lost.where((x) => remote == null || x.mine).map((x) => x.toJson()).toList(),
         'adopt': adopt.map((x) => x.toJson()).toList(),
         'breeding': breeding.map((x) => x.toJson()).toList(),
         'threads': threads.map((x) => x.toJson()).toList(),
@@ -745,10 +875,15 @@ class CommunityStore extends Repo {
     mapLng = (j['mapLng'] as num?)?.toDouble();
   }
 
-  /// The shared neighbourhood is always there, even for brand-new accounts with nothing saved yet.
+  /// Real accounts get the topic rooms and nothing made up. The demo account (tests) gets the
+  /// sample neighbourhood.
   @override
   Future<void> attach(SharedPreferences prefs, String account) async {
     await super.attach(prefs, account);
+    if (account != AppServices.demoEmail) {
+      if (_dropSamples()) save();
+      return;
+    }
     if (rooms.isEmpty) {
       _seedWorld();
       notifyListeners();
@@ -777,7 +912,39 @@ class CommunityStore extends Repo {
     ]);
   }
 
-  /// The neighbourhood (rooms, neighbours' posts, lost & found, rescues) for every account.
+  /// Topic rooms for real accounts (no made-up members or posts).
+  static List<Room> _topicRooms() => [
+        Room(id: 'beagle', name: 'Beagle owners', desc: 'Noses, walks and snack thieves.', members: 0, style: 0, pet: 'Biscuit'),
+        Room(id: 'cats', name: 'Indoor cats', desc: 'Litter, scratching, play and purrs.', members: 0, style: 1, pet: 'Miso'),
+        Room(id: 'puppy', name: 'First-year puppies', desc: 'Training, sleep and chewing.', members: 0, style: 3, pet: 'Coco'),
+        Room(id: 'senior', name: 'Senior pets', desc: 'Comfort, joints and slower days.', members: 0, style: 1, pet: 'Bella'),
+        Room(id: 'itchy', name: 'Itchy pets & allergies', desc: 'Skin, food allergies and what helped.', members: 0, style: 0, pet: 'Max'),
+        Room(id: 'small', name: 'Rabbits & small pets', desc: 'Rabbits, guinea pigs and hamsters.', members: 0, style: 2, pet: 'Clover'),
+      ];
+
+  /// Removes the sample neighbourhood that accounts used to start with (made-up neighbours' posts,
+  /// lost pets, rescues, breeding partners and chats). Keeps everything the user made. True if changed.
+  bool _dropSamples() {
+    final before = jsonEncode(toJson());
+    final joined = {for (final r in rooms) if (r.joined) r.id};
+    rooms
+      ..clear()
+      ..addAll(_topicRooms());
+    for (final r in rooms) {
+      r.joined = joined.contains(r.id);
+    }
+    posts.removeWhere((p) => !p.mine);
+    lost.removeWhere((l) => !l.mine);
+    adopt.clear();
+    breeding.removeWhere((b) => !b.mine);
+    threads.clear(); // every chat was with a made-up neighbour
+    for (final t in tags.values) {
+      t.scans.removeWhere((x) => x.text == 'Test scan');
+    }
+    return jsonEncode(toJson()) != before;
+  }
+
+  /// The neighbourhood (rooms, neighbours' posts, lost & found, rescues) for the demo account.
   void _seedWorld() {
     _seedBreeding();
     final now = DateTime.now();

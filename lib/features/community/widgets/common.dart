@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/avatar/avatar_catalog.dart';
 import '../../../core/avatar/avatar_spec.dart';
 import '../../../core/avatar/pet_avatar.dart';
 import '../../../core/avatar/sample_photos.dart';
@@ -16,7 +17,7 @@ import '../../../data/repo.dart';
 import '../community_store.dart';
 
 export 'safety.dart' show CommunitySafety, showReportSheet;
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 
 /// Route argument as a String (empty when missing).
 String routeArg(BuildContext context) => (ModalRoute.of(context)?.settings.arguments as String?) ?? '';
@@ -96,11 +97,11 @@ class PetShot extends StatelessWidget {
     }
     Widget pic(double w, double h) {
       if (!tint) {
-        if (src != null && src.startsWith('asset:')) {
+        if (isAppPicture(src)) {
           return ShaderMask(
             blendMode: BlendMode.dstIn,
             shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white, Colors.white, Color(0x00FFFFFF)], stops: [0, .72, 1]).createShader(r),
-            child: Image.asset(src.substring(6), width: w, height: h, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (w * MediaQuery.devicePixelRatioOf(context)).round()),
+            child: appPicture(src!, width: w, height: h, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (w * MediaQuery.devicePixelRatioOf(context)).round()),
           );
         }
         if (src != null && File(src).existsSync()) {
@@ -109,10 +110,10 @@ class PetShot extends StatelessWidget {
         return Center(child: PetAvatar(spec: av, size: w < h ? w : h, background: null, label: label ?? name));
       }
       final Widget inner;
-      if (src != null && src.startsWith('asset:')) {
+      if (isAppPicture(src)) {
         inner = Padding(
           padding: EdgeInsets.fromLTRB(w * 4 / 120, h * 9 / 120, w * 4 / 120, 0),
-          child: Image.asset(src.substring(6), fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (w * MediaQuery.devicePixelRatioOf(context)).round()),
+          child: appPicture(src!, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (w * MediaQuery.devicePixelRatioOf(context)).round()),
         );
       } else if (src != null && File(src).existsSync()) {
         inner = Image.file(File(src), fit: BoxFit.cover, width: w, height: h);
@@ -444,8 +445,6 @@ Future<String?> pickCommunityPhoto(BuildContext context) async {
         PPListRow(leading: PPIconBox(PPLineIcons.camera, background: c.soft, color: c.ink), title: 'Take a photo', onTap: () => Navigator.pop(ctx, ImageSource.camera)),
         PPListRow(leading: PPIconBox(PPLineIcons.image, background: c.soft, color: c.ink), title: 'Choose from photos', onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
       ]),
-      const SizedBox(height: 10),
-      Text('The photo stays on this phone.', style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center),
     ]);
   });
   if (source == null) return null;

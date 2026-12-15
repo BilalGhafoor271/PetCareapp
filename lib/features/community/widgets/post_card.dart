@@ -7,7 +7,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../community_store.dart';
 import 'common.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 
 /// A post (design `post()`): person photo with a small pet badge, name, room · time, text, likes and replies.
 /// On the tab, tapping opens the room ([onOpen]). In a room, [expanded] shows the replies and a reply box;

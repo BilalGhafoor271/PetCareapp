@@ -4,7 +4,7 @@ import '../../data/app_services.dart';
 import '../../data/content.dart';
 import '../../data/pets_store.dart';
 import '../../data/repo.dart';
-import '../../core/line_icons.dart';
+import '../../core/icons/line_icons.dart';
 
 // ============================================================================ content helpers
 

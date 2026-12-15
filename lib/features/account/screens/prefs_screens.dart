@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/avatar_catalog.dart';
 import '../../community/widgets/safety.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -10,8 +11,8 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/format.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
-import '../../../data/reminder_alerts.dart';
-import '../../../data/walk_watch.dart';
+import '../../../services/reminder_alerts.dart';
+import '../../../services/walk_watch.dart';
 import '../account_local.dart';
 import '../cross.dart';
 import 'settings_screen.dart';
@@ -167,7 +168,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             trailing: PPIcon(PPIcons.chev, size: 16, color: c.muted),
           ),
         ],
-        _foot(context, 'Reminders pop up on this phone, even when Petlee is closed. Your location stays on this phone and is never sent anywhere.'),
       ],
     );
   }
@@ -188,7 +188,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final ok = await confirmPP(
       context,
       title: 'Turn on walk check?',
-      message: 'Petlee saves where you are now as home. When you leave and come back, it checks if you walked and asks if ${_dogName(app)} came too, so walks get logged.\n\nYour phone will ask to use your location all the time and your motion. Both stay on this phone.',
+      message: 'Petlee saves where you are now as home. When you leave and come back, it checks if you walked and asks if ${_dogName(app)} came too, so walks get logged.\n\nYour phone will ask to use your location all the time and your motion.',
       confirm: 'I’m at home, turn it on',
     );
     if (!ok || !context.mounted) return;
@@ -244,22 +244,6 @@ class AiSettingsScreen extends StatelessWidget {
       gap: 0,
       children: [
         PPEnter(
-          child: PPCard(
-            color: c.skyT,
-            padding: const EdgeInsets.all(18),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                PPIcon(PPIcons.lock, size: 18, color: c.sky),
-                const SizedBox(width: 8),
-                Text('Runs on your phone', style: PPText.h4.copyWith(color: c.sky)),
-              ]),
-              const SizedBox(height: 8),
-              Text('Everything the AI does happens on this phone. Your questions and pet details are never sent anywhere. It even works offline.', style: PPText.sm.copyWith(color: c.ink)),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 10),
-        PPEnter(
           index: 1,
           child: _CardRow(
             title: 'AI memory',
@@ -292,7 +276,6 @@ class AiSettingsScreen extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         PPButton('Clear AI history', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () => _clear(context)),
-        _foot(context, 'This is general guidance, not a diagnosis. If something looks serious, the app will tell you.'),
       ],
     );
   }
@@ -383,7 +366,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     var logs = 0, files = 0, bytes = 0;
     final now = DateTime.now();
     void file(String? path) {
-      if (path == null || path.startsWith('asset:')) return;
+      if (path == null || isAppPicture(path)) return;
       final f = File(path);
       if (!f.existsSync()) return;
       files++;
@@ -429,9 +412,9 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               PPIconBox(PPIcons.lock, background: c.surface, color: c.moss),
               const SizedBox(height: 12),
-              Text('Your data lives on this phone.', style: PPText.d3.copyWith(color: c.ink)),
+              Text('Your data is safe with you.', style: PPText.d3.copyWith(color: c.ink)),
               const SizedBox(height: 8),
-              Text('Petlee has no servers and never sells or shares it.', style: PPText.sm.copyWith(color: c.ink2)),
+              Text('It is saved to your account, only you can see it, and Petlee never sells or shares it.', style: PPText.sm.copyWith(color: c.ink2)),
             ]),
           ),
         ),

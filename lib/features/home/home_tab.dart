@@ -2,11 +2,14 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/avatar/avatar_catalog.dart';
 import '../../core/avatar/pet_avatar.dart';
 import '../../core/avatar/pet_cutout.dart';
+import '../../core/avatar/roaming_pet.dart';
 import '../../core/avatar/sample_photos.dart';
+import '../../core/avatar/sticker_shape.dart';
 import '../../core/format.dart';
-import '../../core/line_icons.dart';
+import '../../core/icons/line_icons.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
@@ -15,7 +18,7 @@ import '../../shell/main_shell.dart';
 import 'home_scene.dart';
 
 /// Home (design 08): pet switcher chip + search + bell, greeting and headline, the yolk hero
-/// (speech bubble, wellness ring, the pet's photo: tap to pet), today's care, Log today / Ask Petlee,
+/// (the pet talks in a bubble by its head, wellness chip, the pet's photo: tap to pet), today's care, Log today / Ask Petlee,
 /// coming up, and the weight + month spend tiles.
 class HomeTab extends StatefulWidget {
   const HomeTab({super.key});
@@ -33,7 +36,19 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
   late final _hearts = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
 
   @override
+  void initState() {
+    super.initState();
+    StickerLibrary.instance.addListener(_avatarsChanged);
+  }
+
+  // an avatar finished downloading: show it and read its shape
+  void _avatarsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    StickerLibrary.instance.removeListener(_avatarsChanged);
     _hearts.dispose();
     super.dispose();
   }
@@ -164,85 +179,157 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
   String _line(AppServices app, Pet pet) {
     if (_night) return _nightLines[_taps % _nightLines.length];
     if (_taps > 0) return _petLines[(_taps - 1) % _petLines.length];
+    // the pet nudges about the next thing on today's care list (the headline already says how it is)
+    final tasks = app.health.careTasks(pet.id);
+    final next = tasks.where((t) => !t.done).firstOrNull;
+    if (tasks.isNotEmpty && next == null) return 'All done today. Best human ever!';
+    if (next == null) return _petLines[0];
     final y = DateTime.now().subtract(const Duration(days: 1));
     final walks = app.health.eventsOn(pet.id, y).where((e) => e.kind == 'walk').length;
-    if (walks >= 2) return "${_numWords[math.min(walks, 6)]} walks yesterday and I'm still buzzing.";
-    if (walks == 1) return 'One walk yesterday. Another one today?';
-    return app.health.wellness(pet.id) >= 60 ? 'I feel great today.' : 'I could use some extra care today.';
+    return switch (next.kind) {
+      'walk' => walks >= 2 ? '${_numWords[math.min(walks, 6)]} walks yesterday. Another?' : 'Walk time?',
+      'food' => '${next.label} time? I\'m hungry.',
+      'water' => 'Fresh water, please?',
+      'play' => 'Play with me?',
+      'med' => 'Don\'t forget my ${next.label.toLowerCase()}.',
+      'groom' => 'Brush me?',
+      'teeth' => 'Teeth time. Ugh.',
+      'litter' => 'Clean my litter, please?',
+      _ => '${next.label}?',
+    };
   }
 
   Widget _hero(AppServices app, Pet pet, int wellness) {
-    const ink = Color(0xFF1F1B16);
+    // Yolk card, the same yellow as the Ask Petlee card (2026-12-14), in light and dark mode
+    const cardBg = PPColors.yolk;
+    const ink = PPColors.onYolk;
+    const sub = Color(0xFF4F3F14);
     final streak = app.health.streak(pet.id);
     final line = _line(app, pet);
     final photo = pet.photoPath;
     // a see-through sticker (AI cartoon, cut-out or sample pet) rises over the top of the card
-    final popOut = photo != null && (photo.startsWith('asset:') || isCutout(photo));
+    final popOut = photo != null && (isAppPicture(photo) || isCutout(photo));
     final cardW = MediaQuery.sizeOf(context).width - 40; // PPTabPage has 20 pt side padding
-    final popSize = math.min(222.0, cardW * .62);
+    final popSize = math.min(176.0, cardW * .48);
+    // keep the bubble and the chip off the pet, whatever sticker it is: read where the sticker's
+    // picture really is (once per sticker) and stop short of it; until then, stay out of its whole box
+    final sticker = stickerIdOf(photo);
+    if (sticker != null && !StickerShape.known(sticker) && StickerLibrary.instance.fileFor(sticker) != null) {
+      StickerShape.load(sticker).then((shape) {
+        if (shape != null && mounted) setState(() {});
+      });
+    }
+    final shape = sticker == null ? null : StickerShape.of(sticker);
+    final ts = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15);
+    const cardH = 196.0, gap = 10.0, side = 16.0;
+    final boxLeft = cardW + 4 - popSize, boxTop = cardH + 4 - popSize; // the sticker's box (right: -4, bottom: -4)
+    // the right edge something may reach, for card rows top..bottom
+    double edge(double top, double bottom) {
+      if (!popOut) return 150 - gap; // the drawn avatar fills from 150 pt to the right edge
+      if (shape == null) return boxLeft - gap;
+      final l = shape.leftBetween((top - boxTop) / popSize, (bottom - boxTop) / popSize) ?? shape.leftBetween(0, 1) ?? 0;
+      return boxLeft + popSize * l - gap;
+    }
+
+    const bubbleTop = 22.0;
+    final bubbleRight = edge(bubbleTop - 6, bubbleTop + 20 + 3 * ts.scale(19.5) + 6);
+    final chipH = 12 + math.max(32.0, ts.scale(19));
+    final chipRight = edge(cardH - side - chipH - 6, cardH - side + 6);
+    // the chip says as much as fits: with the streak, without it, or just the number
+    final chipStyle = PPText.text(14, weight: 600, color: ink);
+    double textW(String t) => (TextPainter(text: TextSpan(text: t, style: chipStyle), textScaler: ts, textDirection: TextDirection.ltr)..layout()).width;
+    final chipRoom = chipRight - side - (6 + 32 + 8 + 4 + 14 + 12);
+    final longLabel = 'Wellness · $streak-day streak';
+    final chipLabel = streak > 0 && textW(longLabel) <= chipRoom ? longLabel : (textW('Wellness') <= chipRoom ? 'Wellness' : null);
+
     final hero = PPTap(
       onTap: _pet,
       semanticLabel: 'Pet ${pet.name}',
       child: LivelyPet(key: ValueKey('${pet.id}|$photo'), hops: _taps, child: HeroPetPhoto(pet: pet, height: popOut ? popSize : 220, mood: _night ? 'sleepy' : 'bright')),
     );
-    return ClipPath(
+    // the roaming pet can stand on top of the banner, but not inside it (that is the big pet's
+    // place) or squeezed in just below it
+    return PetPerch(solid: true, child: NoPetPerches(child: MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: ts),
+      child: ClipPath(
       clipper: const OpenTopCardClipper(),
       child: Container(
-      height: 196,
-      decoration: BoxDecoration(color: PPColors.yolk, borderRadius: BorderRadius.circular(20)),
+      height: cardH,
+      decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
       child: Stack(clipBehavior: Clip.none, children: [
-        if (popOut)
-          // the pet's head rises above the card and its side tucks past the right edge; smaller on narrow phones
-          Positioned(right: -14, bottom: -16, width: popSize, height: popSize, child: hero)
-        else
-          Positioned(left: 150, right: 0, top: 0, bottom: -26, child: hero),
+        // soft light in the top corner, like the Ask Petlee card
         Positioned(
-          left: 16,
-          top: 16,
+          left: -60,
+          top: -80,
+          child: IgnorePointer(
+            child: Container(
+              width: 220,
+              height: 220,
+              decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [Colors.white.withValues(alpha: .38), Colors.white.withValues(alpha: 0)])),
+            ),
+          ),
+        ),
+        // the pet talks: the bubble sits by its head, its pointed corner towards the pet. It is drawn
+        // under the pet, so when the pet leans in for a moment it goes in front, never hidden
+        Positioned(
+          right: cardW - bubbleRight,
+          top: bubbleTop,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 164),
+            key: const Key('home-bubble'),
+            constraints: BoxConstraints(maxWidth: math.max(80, bubbleRight - side)),
             child: AnimatedSwitcher(
               duration: PPMotion.reduced(context) ? Duration.zero : const Duration(milliseconds: 260),
               child: Container(
                 key: ValueKey(line),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFFDFBF7),
-                  borderRadius: BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16), bottomRight: Radius.circular(16), bottomLeft: Radius.circular(4)),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFDFBF7),
+                  borderRadius: const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(18), bottomRight: Radius.circular(4)),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .06), blurRadius: 8, offset: const Offset(0, 2))],
                 ),
-                child: Text('“$line”', style: PPText.text(14, weight: 400, height: 18.9, color: ink)),
+                child: Text(line, maxLines: 3, overflow: TextOverflow.ellipsis, style: PPText.text(15, weight: 500, height: 19.5, color: ink)),
               ),
             ),
           ),
         ),
+        if (popOut)
+          // the pet's head rises above the card and its side tucks past the right edge; smaller on narrow phones
+          Positioned(right: -4, bottom: -4, width: popSize, height: popSize, child: hero)
+        else
+          Positioned(left: 150, right: 0, top: 0, bottom: -26, child: hero),
+        // wellness as a small chip: tap to see the logs it comes from
         Positioned(
-          left: 10,
-          bottom: 10,
-          child: Container(
-            // a soft yolk backing keeps the label readable where the pet's sticker reaches under it
-            padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
-            decoration: BoxDecoration(color: PPColors.yolk.withValues(alpha: popOut ? .88 : 0), borderRadius: BorderRadius.circular(40)),
-            child: Row(children: [
-            WellnessRing(
-              value: wellness / 100,
-              size: 52,
-              stroke: 5,
-              color: ink,
-              track: ink.withValues(alpha: .12),
-              child: Text('$wellness', style: PPText.number(17, weight: 600, color: ink)),
+          left: side,
+          bottom: side,
+          child: PPTap(
+            onTap: () => Navigator.pushNamed(context, Routes.healthLog),
+            semanticLabel: 'Wellness $wellness out of 100${streak > 0 ? ', $streak-day streak' : ''}',
+            child: Container(
+              key: const Key('home-chip'),
+              padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+              decoration: BoxDecoration(color: const Color(0xFFFDFBF7).withValues(alpha: .78), borderRadius: BorderRadius.circular(999)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: ink, shape: BoxShape.circle),
+                  child: Text('$wellness', style: PPText.number(13.5, weight: 700, color: cardBg)),
+                ),
+                if (chipLabel != null) ...[
+                  const SizedBox(width: 8),
+                  Text(chipLabel, maxLines: 1, style: chipStyle),
+                ],
+                const SizedBox(width: 4),
+                PPIcon(PPLineIcons.chev, size: 14, color: sub),
+              ]),
             ),
-            const SizedBox(width: 10),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Wellness', style: PPText.text(15, weight: 600, color: ink)),
-              Text(streak > 0 ? '$streak-day streak' : 'From your logs', style: PPText.text(13, color: const Color(0xFF4F4634))),
-            ]),
-          ]),
           ),
         ),
         Positioned.fill(child: IgnorePointer(child: _heartsLayer())),
       ]),
       ),
-    );
+    ))));
   }
 
   Widget _heartsLayer() => AnimatedBuilder(

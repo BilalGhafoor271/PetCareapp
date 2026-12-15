@@ -6,7 +6,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/repo.dart';
 import '../health_store.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 
 /// A new (unsaved) log for [petId] on [day], or a copy of the saved one.
 DailyLog draftLog(HealthStore h, String petId, DateTime day) =>

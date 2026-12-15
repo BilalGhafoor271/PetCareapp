@@ -383,7 +383,6 @@ class AiBrain {
     (RegExp(r'^(i want to |i wanna |can you |please |how do i )?(check|look at) (his|her|its|my (dog|cat|pet|rabbit).?s|the|\w+.?s) (eyes?|ears?|paws?|mouth|teeth|skin|coat|belly|tummy|legs?|tail)\??$'), 'Open body map', (p) => 'Tap that spot on ${p.name} in the body map, then pick what you see.', Routes.bodyMap),
     (RegExp(r'body ?map|where (does|is) (it|he|she) hurt|which (body )?part|tap where'), 'Open body map', (p) => 'Tap the spot where ${p.name} has a problem, then pick what you see.', Routes.bodyMap),
     (RegExp(r'symptoms? check(er)?|check (his |her |my |the |my pet.?s |\w+.?s )?symptoms?|^check (my )?(dog|cat|pet|rabbit)$'), 'Open symptom check', (p) => 'Type or tap what you see and I will tell you how urgent it is.', Routes.symptomCheck),
-    (RegExp(r'food ?check(er)?|check (a |the |some )?food|food (list|safety)|safe foods?'), 'Open food check', (p) => 'Search any food to see if ${p.name} can eat it.', Routes.food),
     (RegExp(r'^(open |show )?(the )?first ?aid( guides?| list)?$|first ?aid guides'), 'Open first aid', (p) => 'Pick a guide for step-by-step help.', Routes.firstAid),
     (RegExp(r'^(open |call )?(sos|helplines?|emergency( help| numbers?)?)$'), 'Open SOS', (p) => 'Helplines and urgent first aid are here.', Routes.sos),
     (RegExp(r'\b(explain|understand|read|check|scan|what.?s (on|in))\b.{0,20}\b(bill|invoice|receipt)s?\b|^(bill|invoice) (explainer|check)|\bbill explainer\b'), 'Explain a bill', (p) => 'Take a photo of the bill or choose a PDF. I will explain every line in plain words.', Routes.bill),
@@ -436,7 +435,7 @@ class AiBrain {
       );
     }
 
-    // 0. The owner names one of the AI tools ("body map", "food check", "first aid"...): open that tool's own page.
+    // 0. The owner names one of the AI tools ("body map", "first aid"...): open that tool's own page.
     final tool = toolIn(t, pet);
     if (tool != null) return msg(tool.$1, actions: [ChatAction(tool.$2, tool.$3)]);
 
@@ -498,7 +497,6 @@ class AiBrain {
             };
       return msg(
         allergic && food.level != 't' ? head : '$head ${food.note}',
-        actions: [ChatAction('Check another food', Routes.food)],
         chips: food.level == 't'
             ? [
                 '${pet.name} already ate some',
@@ -518,7 +516,6 @@ class AiBrain {
         _general(t, pet) == null) {
       return msg(
         "I don't have that food in my list. If unsure, skip it.",
-        actions: [ChatAction('Open food checker', Routes.food)],
         chips: ['Is chocolate safe?', 'Can ${pet.name} eat carrots?'],
       );
     }
@@ -676,7 +673,6 @@ class AiBrain {
         ChatAction('Symptom check', Routes.symptomCheck),
         ChatAction('Body map', Routes.bodyMap),
         ChatAction('First aid', Routes.firstAid),
-        ChatAction('Food check', Routes.food),
       ],
       chips: _starterChips(pet),
     );
@@ -684,7 +680,6 @@ class AiBrain {
 
   List<String> _starterChips(AiPetInfo p) => [
     '${p.name} is vomiting',
-    'Is chocolate safe?',
     'First aid for choking',
     'How much exercise?',
   ];

@@ -9,7 +9,7 @@ import '../../../data/app_services.dart';
 import '../widgets/account_widgets.dart';
 
 /// 01 · Log in: the first screen when signed out. Yolk hero with the logo and three pets, then
-/// email + password (checked on this phone), Create account, Face ID and the demo link.
+/// email + password and Create account.
 /// Works as the app's root (AppGate) and as a pushed route.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -33,7 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _logIn() async {
     final email = _email.text.trim();
     if (!kEmailRe.hasMatch(email)) {
-      return setState(() => _error = 'Please check your email address.');
+      return setState(() => _error = 'That is not a valid email address. Please check it.');
     }
     if (_password.text.isEmpty) {
       return setState(() => _error = 'Please enter your password.');
@@ -55,17 +55,6 @@ class _LoginScreenState extends State<LoginScreen> {
     nav.popUntil((r) => r.isFirst); // the gate now shows the app (or "add a pet")
   }
 
-  Future<void> _demo() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final nav = Navigator.of(context);
-    await context.appRead.startDemo();
-    if (!mounted) return;
-    nav.popUntil((r) => r.isFirst);
-  }
-
-  // There is no biometric package in the app yet, so Face ID can't unlock anything.
-  void _faceId() => toastPP(context, "Face ID isn't set up yet. Log in with your password.");
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 24),
                     PPEnter(child: Text('Welcome back.', style: PPText.d1.copyWith(color: c.ink))),
                     const SizedBox(height: 6),
-                    PPEnter(child: Text('Log in to see Milo, Miso and the rest of the family.', style: PPText.p.copyWith(color: c.ink2))),
+                    PPEnter(child: Text('Log in to see your pets and their records.', style: PPText.p.copyWith(color: c.ink2))),
                     const SizedBox(height: 18),
                     PPEnter(
                       index: 1,
@@ -135,13 +124,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 12),
                     PPEnter(
                       index: 2,
-                      child: Row(children: [
-                        Expanded(
-                          child: PPButton('Create account', kind: PPButtonKind.outline, onTap: _busy ? null : () => Navigator.pushNamed(context, Routes.signUp)),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(child: PPButton('Face ID', kind: PPButtonKind.outline, icon: PPIcons.face, onTap: _faceId)),
-                      ]),
+                      child: PPButton('Create account', kind: PPButtonKind.outline, onTap: _busy ? null : () => Navigator.pushNamed(context, Routes.signUp)),
                     ),
                     const SizedBox(height: 20),
                     Wrap(
@@ -150,8 +133,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       spacing: 6,
                       children: [
                         PPIcon(PPIcons.lock, size: 14, color: c.muted),
-                        Text('Your account is saved only on this phone.', style: PPText.xs.copyWith(color: c.muted)),
-                        UnderlineLink('Try the demo', size: 12, semanticLabel: 'Try the demo account', onTap: _busy ? null : _demo),
+                        Text('Your pets and records are saved to your account.', style: PPText.xs.copyWith(color: c.muted)),
                       ],
                     ),
                   ],

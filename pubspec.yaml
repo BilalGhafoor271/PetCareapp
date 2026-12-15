@@ -52,7 +52,7 @@ dependencies:
   cross_file: any
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
-  flutter_onnxruntime: ^1.10.0
+  supabase_flutter: ^2.18.5
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -78,7 +78,6 @@ flutter:
     - assets/brand/
     - assets/pets/
     - assets/people/
-    - assets/models/
 
   fonts:
     - family: Bricolage

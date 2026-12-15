@@ -134,8 +134,6 @@ class _ChatScreenState extends State<ChatScreen> {
         if (app.account.aiMemory && mem.isEmpty) Text('Nothing yet. Tell me things like "${pet.name} is allergic to beef".', style: PPText.xs.copyWith(color: c.ink3)),
         if (app.account.aiMemory) BulletList(mem),
         const SizedBox(height: 16),
-        Text('Runs fully on your phone. Nothing is sent online.', style: PPText.xs.copyWith(color: c.ink3)),
-        const SizedBox(height: 16),
         PPButton('AI settings', kind: PPButtonKind.secondary, icon: PPIcons.sliders, onTap: () {
           Navigator.pop(ctx);
           Navigator.pushNamed(context, Routes.aiSettings);
@@ -159,7 +157,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final name = pet?.name ?? 'your pet';
     final he = pet?.sex == 'f' ? 'she' : 'he';
     final lastAi = msgs.lastWhere((m) => m.fromAi, orElse: () => ChatMsg(id: '', fromAi: true, text: '', date: DateTime.now()));
-    final chips = _typing ? const <String>[] : (msgs.isEmpty ? ['$name is vomiting', 'Is chocolate safe?', 'First aid for choking', 'How much exercise?'] : lastAi.chips);
+    final chips = _typing ? const <String>[] : (msgs.isEmpty ? ['$name is vomiting', 'First aid for choking', 'How much exercise?'] : lastAi.chips);
     final petLine = pet == null ? '' : [pet.name, if (pet.ageLabel.isNotEmpty) pet.ageLabel, if (pet.weightKg != null) Fmt.weight(pet.weightKg!, app.account.weightUnit)].join(' · ');
 
     final items = <Widget>[];
@@ -193,7 +191,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 Expanded(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text('Petlee AI', style: PPText.h4.copyWith(color: c.ink), maxLines: 1),
-                    Text('About $name · works offline', style: PPText.text(12, color: c.ink3), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text('About $name', style: PPText.text(12, color: c.ink3), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),
                 ),
                 const SizedBox(width: 10),
@@ -271,7 +269,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 PPIconButton(PPIcons.up, key: const Key('ai-chat-send'), label: 'Send', size: 52, iconSize: 22, background: c.btn, color: c.btnFg, border: false, onTap: () => _send(_ctl.text)),
               ]),
               const SizedBox(height: 10),
-              const AiDisclaimer(text: 'General guidance, not a diagnosis. Works offline.'),
             ]),
           ),
         ]),
@@ -292,7 +289,7 @@ class _Welcome extends StatelessWidget {
       child: _AiRow(
         child: PPCard(
           radius: 22,
-          child: Text("Tell me what's going on with $name. I can check symptoms, foods and first aid, right on your phone.", style: PPText.p.copyWith(color: c.ink)),
+          child: Text("Tell me what's going on with $name. I can check symptoms and help with first aid.", style: PPText.p.copyWith(color: c.ink)),
         ),
       ),
     );

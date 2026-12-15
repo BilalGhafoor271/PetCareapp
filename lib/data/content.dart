@@ -21,22 +21,12 @@ class AppContent {
   dynamic operator [](String key) => raw[key];
 
   /// Region info for currency, locale, distance unit and poison helplines.
-  Region region(String code) => Region(
-    code,
-    ((raw['REGIONS'] as Map)[code] ?? (raw['REGIONS'] as Map)['US'])
-        as Map<String, dynamic>,
-  );
-  List<Region> get regions => (raw['REGIONS'] as Map).entries
-      .map((e) => Region(e.key as String, e.value as Map<String, dynamic>))
-      .toList();
+  Region region(String code) => Region(code, ((raw['REGIONS'] as Map)[code] ?? (raw['REGIONS'] as Map)['US']) as Map<String, dynamic>);
+  List<Region> get regions => (raw['REGIONS'] as Map).entries.map((e) => Region(e.key as String, e.value as Map<String, dynamic>)).toList();
 
   /// First-aid guides: id, t (title), sev (Emergency/Urgent/Watch), steps, dont.
-  List<Map<String, dynamic>> get guides => (raw['GUIDES'] as List)
-      .cast<Map<String, dynamic>>()
-      .map(cleanGuide)
-      .toList();
-  Map<String, dynamic>? guide(String id) =>
-      guides.where((g) => g['id'] == id).firstOrNull;
+  List<Map<String, dynamic>> get guides => (raw['GUIDES'] as List).cast<Map<String, dynamic>>().map(cleanGuide).toList();
+  Map<String, dynamic>? guide(String id) => guides.where((g) => g['id'] == id).firstOrNull;
 
   /// Food checker rows: [name, aliases, perSpeciesLevels("ssccss": s=safe c=caution t=toxic), note].
   List<List<dynamic>> get foods => (raw['FOODS'] as List).cast<List<dynamic>>();
@@ -58,6 +48,5 @@ class Region {
   String get distanceUnit => m['d'] ?? 'km';
 
   /// Poison helplines: [name, phone, note].
-  List<List<dynamic>> get helplines =>
-      ((m['help'] as List?) ?? []).cast<List<dynamic>>();
+  List<List<dynamic>> get helplines => ((m['help'] as List?) ?? []).cast<List<dynamic>>();
 }

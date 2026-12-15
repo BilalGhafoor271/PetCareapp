@@ -8,7 +8,7 @@ import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
 import 'widgets/money_widgets.dart';
-import '../../core/line_icons.dart';
+import '../../core/icons/line_icons.dart';
 
 /// Money tab (unslop mock): title with a + button, pet switch, the dark "spent so far" card with a
 /// stacked bar and legend, a grid of "Add spending" category tiles, the yolk "Confused by a pet bill?"

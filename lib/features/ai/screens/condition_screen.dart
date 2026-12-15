@@ -77,7 +77,6 @@ class ConditionScreen extends StatelessWidget {
           PPNotice('', icon: PPIcons.alert, child: _NeverText(cond.never)),
         ],
         const SizedBox(height: 16),
-        const AiDisclaimer(text: 'Health info for pet owners, not a diagnosis.'),
       ],
     );
   }

@@ -2,7 +2,7 @@
 ///   import 'package:pawpilot/core/widgets/widgets.dart';
 library;
 
-export '../icons.dart';
+export '../icons/icons.dart';
 export '../theme/colors.dart';
 export '../theme/motion.dart';
 export '../theme/text.dart';

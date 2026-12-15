@@ -32,10 +32,10 @@ class AiHistoryScreen extends StatelessWidget {
             for (final x in list)
               GestureDetector(
                 onLongPress: () => _delete(context, x),
-                child: checkRow(context, x, onTap: () => openCheck(context, x, foodRoute: Routes.food, triageRoute: Routes.triage)),
+                child: checkRow(context, x, onTap: () => openCheck(context, x, triageRoute: Routes.triage)),
               ),
           ]),
-        AiDisclaimer(text: list.isEmpty ? 'Saved on your phone only.' : 'Long-press a check to delete it. Saved on your phone only.'),
+        if (list.isNotEmpty) const AiDisclaimer(text: 'Long-press a check to delete it.'),
       ],
     );
   }

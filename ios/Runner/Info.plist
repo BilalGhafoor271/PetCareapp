@@ -9,7 +9,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Petlee</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Petlee shows lost and found pets near you on the map and saves where home is for the walk check. Your location stays on this phone.</string>
+	<string>Petlee shows lost and found pets near you on the map, saves the spot when you post a lost or found pet, and saves where home is for the walk check.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>The walk check notices when you come home from a walk and asks if your dog came too, so walks get logged. Your location stays on this phone and is never sent anywhere.</string>
 	<key>NSMotionUsageDescription</key>

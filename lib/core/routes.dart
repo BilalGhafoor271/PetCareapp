@@ -17,6 +17,7 @@ class Routes {
   static const family = '/settings/family';
   static const notifications = '/settings/notifications';
   static const aiSettings = '/settings/ai';
+  static const companion = '/settings/companion'; // the walking companion: on / off and which one
   static const region = '/settings/region';
   static const privacy = '/settings/privacy';
   static const legal = '/legal'; // args: 'terms' | 'privacy'
@@ -61,6 +62,5 @@ class Routes {
   static const firstAid = '/ai/first-aid';
   static const guide = '/ai/guide'; // args: String guideId
   static const sos = '/ai/sos';
-  static const food = '/ai/food'; // food safety checker
   static const aiHistory = '/ai/history';
 }

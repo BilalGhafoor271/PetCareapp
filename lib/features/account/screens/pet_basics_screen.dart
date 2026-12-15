@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/avatar_catalog.dart';
 import '../../../core/avatar/avatar_spec.dart';
 import '../../../core/avatar/pet_avatar.dart';
 import '../../../core/format.dart';
@@ -108,6 +109,8 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
         ..allergies = _allergies.text.trim()
         ..conditions = _conditions.text.trim();
       if (speciesChanged && p.avatar.species != AvatarSpec.forSpecies(_species).species) p.avatar = AvatarSpec.forSpecies(_species);
+      // a new species gets a matching sticker, unless the owner picked one of another species on purpose
+      if (speciesChanged && (p.photoPath == null || isSticker(p.photoPath))) p.photoPath = defaultSticker(_species, p.breed)?.path ?? p.photoPath;
       app.pets.update(p);
       toastPP(context, '$name is up to date');
       Navigator.of(context).pop();
@@ -124,7 +127,7 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
       neutered: _neutered,
       allergies: _allergies.text.trim(),
       conditions: _conditions.text.trim(),
-    );
+    )..photoPath = defaultSticker(_species, _breed.text.trim())?.path;
     final nav = Navigator.of(context);
     final root = _onboarding;
     app.pets.add(pet);
@@ -263,7 +266,7 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
         );
       }),
       _label('Name'),
-      PPField(controller: _name, hint: 'e.g. Milo', onChanged: (_) => setState(() => _error = null), helper: _error, error: _error != null, textInputAction: TextInputAction.next),
+      PPField(controller: _name, onChanged: (_) => setState(() => _error = null), helper: _error, error: _error != null, textInputAction: TextInputAction.next),
       _label('Breed', optional: p == null ? 'Optional' : null),
       PPField(controller: _breed, hint: 'e.g. Beagle mix', textInputAction: TextInputAction.next),
       const SizedBox(height: 18),
@@ -317,7 +320,7 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
   @override
   Widget build(BuildContext context) {
     final p = _editing;
-    final bottom = p != null ? PPButton('Save changes', onTap: _save) : PPGoButton('Next: add a photo', onTap: _save);
+    final bottom = p != null ? PPButton('Save changes', onTap: _save) : PPGoButton('Next: pick an avatar', onTap: _save);
     final page = PPSubPage(
       title: p == null ? 'Add a pet' : 'Edit ${p.name}',
       subtitle: p == null ? 'Step 1 of 2' : null,
@@ -325,7 +328,7 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
       gap: 0,
       trailing: p == null
           ? null
-          : PPIconButton(PPIcons.edit, label: "Change ${p.name}'s photo", background: Colors.transparent, border: false, onTap: () => Navigator.pushNamed(context, Routes.studio, arguments: p.id)),
+          : PPIconButton(PPIcons.edit, label: "Change ${p.name}'s avatar", background: Colors.transparent, border: false, onTap: () => Navigator.pushNamed(context, Routes.studio, arguments: p.id)),
       bottom: bottom,
       children: _fields(),
     );

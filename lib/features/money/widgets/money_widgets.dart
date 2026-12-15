@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/widgets/widgets.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 import '../../../data/content.dart';
 
 /// EXP_CATS from content.json. The stored key 'vet' is shown as "Health care" (kept so saved expenses still load).

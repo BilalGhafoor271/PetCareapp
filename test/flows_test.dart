@@ -42,7 +42,7 @@ void main() {
     await tapText(t, 'Create account');
 
     // 2. Sign up
-    await t.enterText(find.widgetWithText(TextField, 'e.g. Sara'), 'Nadia');
+    await t.enterText(find.byType(TextField).first, 'Nadia'); // your name (no placeholder)
     await t.enterText(find.widgetWithText(TextField, 'you@example.com'), 'nadia@example.com');
     await t.enterText(find.widgetWithText(TextField, 'At least 8 characters'), 'goodpass1');
     await t.enterText(find.widgetWithText(TextField, 'Type it again'), 'goodpass1');

@@ -7,7 +7,7 @@ import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
 import '../community_store.dart';
 import '../widgets/common.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 
 /// Breeding section of the Community tab (design 33): your pet's status, then possible partners nearby
 /// (same species, opposite sex, same breed first). Contact is only through in-app messages.

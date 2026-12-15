@@ -46,8 +46,6 @@ void main() {
     expect(route('body map'), Routes.bodyMap);
     expect(route('where does it hurt'), Routes.bodyMap);
     expect(route('check his ears'), Routes.bodyMap);
-    expect(route('food check'), Routes.food);
-    expect(route('check food'), Routes.food);
     expect(route('first aid'), Routes.firstAid);
     expect(route('open first aid guides'), Routes.firstAid);
     expect(route('sos'), Routes.sos);

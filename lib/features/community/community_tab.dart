@@ -8,7 +8,7 @@ import 'screens/breeding.dart';
 import 'widgets/common.dart';
 import 'widgets/pet_map.dart';
 import 'widgets/post_card.dart';
-import '../../core/line_icons.dart';
+import '../../core/icons/line_icons.dart';
 
 /// Community tab (design 30–33): Rooms · Lost and found · Adopt · Breeding, with a messages button.
 class CommunityTab extends StatefulWidget {
@@ -73,7 +73,7 @@ class _RoomsSection extends StatelessWidget {
                 PPListRow(
                   leading: PetShot(name: r.face, size: 40),
                   title: r.name,
-                  subtitle: '${thousands(r.members)} members',
+                  subtitle: r.members > 0 ? '${thousands(r.members)} members' : r.desc,
                   onTap: () {
                     Navigator.pop(ctx);
                     Navigator.pushNamed(context, Routes.room, arguments: r.id);
@@ -120,12 +120,12 @@ class _RoomCard extends StatelessWidget {
       child: CommCard(
         padding: const EdgeInsets.all(14),
         onTap: () => Navigator.pushNamed(context, Routes.room, arguments: room.id),
-        semanticLabel: '${room.name}, ${thousands(room.members)} members${room.fresh > 0 ? ', ${room.fresh} new' : ''}',
+        semanticLabel: '${room.name}, ${room.members > 0 ? '${thousands(room.members)} members' : room.desc}${room.fresh > 0 ? ', ${room.fresh} new' : ''}',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           room.face.isEmpty ? PPIconBox(PPLineIcons.users, background: c.soft, color: c.ink2, size: 40, radius: 12, solid: true) : PetShot(name: room.face, size: 40, radius: 12),
           const SizedBox(height: 10),
           Text(room.name, style: commName(context), maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text('${thousands(room.members)} members', style: commSub(context), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(room.members > 0 ? '${thousands(room.members)} members' : room.desc, style: commSub(context), maxLines: 1, overflow: TextOverflow.ellipsis),
           if (room.fresh > 0) ...[
             const SizedBox(height: 6),
             Row(children: [
@@ -154,7 +154,17 @@ class _LostSectionState extends State<_LostSection> {
   int _radius = 1; // index into the radius choices
 
   @override
+  void initState() {
+    super.initState();
+    // get the newest reports from everyone when this section opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.store.refreshLost();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = context.pp;
     final app = context.app;
     final mi = app.region.distanceUnit == 'mi';
     final radii = mi ? const [1.0, 2.0, 5.0] : const [2.0, 3.0, 8.0];
@@ -177,14 +187,47 @@ class _LostSectionState extends State<_LostSection> {
         _SmallButton('Report', icon: PPLineIcons.plus, onTap: () => Navigator.pushNamed(context, Routes.reportLost, arguments: 'lost')),
       ]),
       const SizedBox(height: 12),
-      if (list.isEmpty) const PPEmpty('Nothing reported near you right now'),
+      if (list.isEmpty)
+        PPCard(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+          child: Column(children: [
+            PPIcon(PPLineIcons.paw, size: 28, color: c.muted),
+            const SizedBox(height: 10),
+            Text(
+              all.isEmpty ? 'No lost or found pets near you' : (_filter == 'lost' ? 'No lost pets near you' : 'No found pets near you'),
+              style: commName(context),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Good news! When someone nearby reports a lost or found pet, it shows here and on the map.',
+              style: commSub(context),
+              textAlign: TextAlign.center,
+            ),
+          ]),
+        ),
       for (var i = 0; i < list.length; i++) ...[
         if (i > 0) const SizedBox(height: 10),
         LostCard(l: list[i]),
       ],
       if (pet != null) ...[
-        const SizedBox(height: 18),
-        Center(child: PPLink('${pet.name}\'s QR tag helps anyone who finds ${pet.sex == 'f' ? 'her' : 'him'} reach you', onTap: () => Navigator.pushNamed(context, Routes.tag, arguments: pet.id))),
+        const SizedBox(height: 12),
+        PPCard(
+          onTap: () => Navigator.pushNamed(context, Routes.tag, arguments: pet.id),
+          semanticLabel: '${pet.name}\'s QR tag',
+          child: Row(children: [
+            PPIcon(PPLineIcons.qr, size: 26, color: c.ink2),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${pet.name}\'s QR tag', style: commName(context)),
+                Text('If ${pet.sex == 'f' ? 'she' : 'he'} gets lost, anyone who scans it can reach you', style: commSub(context)),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            PPIcon(PPLineIcons.chev, size: 16, color: c.muted),
+          ]),
+        ),
       ],
       const SizedBox(height: 18),
     ]);

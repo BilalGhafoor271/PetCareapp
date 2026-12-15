@@ -13,13 +13,13 @@ import '../../data/pets_store.dart';
 import '../../shell/main_shell.dart';
 import 'ai_store.dart';
 import 'widgets/ai_widgets.dart';
-import '../../core/line_icons.dart';
+import '../../core/icons/line_icons.dart';
 
 /// Pop-up curve for the ask bar and the cards.
 const _kEase = Cubic(0.22, 1, 0.36, 1);
 
 /// Petlee AI tab ("Ask"): the pet's photo on a yolk card with "Start symptom check", four round
-/// shortcuts (Body map, Food check, First aid, Emergency), recent checks, ready questions, and an
+/// shortcuts (Body map, First aid, Emergency), recent checks, ready questions, and an
 /// "Ask about Milo" bar fixed above the tab bar. Everything runs on the phone.
 ///
 /// Each time the tab becomes visible (the shell keeps tabs alive in an IndexedStack) the ask bar
@@ -86,7 +86,6 @@ class _AiTabState extends State<AiTab> with SingleTickerProviderStateMixin {
     final checks = pet == null ? <AiCheck>[] : app.ai.history(pet.id);
     void go(String r) => Navigator.pushNamed(context, r);
 
-    final he = pet?.sex == 'f' ? 'she' : 'he';
     final canSwitch = app.pets.pets.length > 1;
 
     return PPTabPage(
@@ -119,7 +118,6 @@ class _AiTabState extends State<AiTab> with SingleTickerProviderStateMixin {
           1,
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: _Shortcut(icon: PPLineIcons.target, label: 'Body map', onTap: () => go(Routes.bodyMap))),
-            Expanded(child: _Shortcut(icon: PPLineIcons.bowl, label: 'Food check', onTap: () => go(Routes.food))),
             Expanded(child: _Shortcut(icon: PPLineIcons.aid, label: 'First aid', onTap: () => go(Routes.firstAid))),
             Expanded(child: _Shortcut(icon: PPLineIcons.siren, label: 'Emergency', sos: true, onTap: () => go(Routes.sos))),
           ]),
@@ -130,7 +128,7 @@ class _AiTabState extends State<AiTab> with SingleTickerProviderStateMixin {
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _Section('Recent checks', action: 'See all', onAction: () => go(Routes.aiHistory)),
               _ListCard(children: [
-                for (final x in checks.take(2)) _CheckRow(check: x, onTap: () => openCheck(context, x, foodRoute: Routes.food, triageRoute: Routes.triage)),
+                for (final x in checks.take(2)) _CheckRow(check: x, onTap: () => openCheck(context, x, triageRoute: Routes.triage)),
               ]),
             ]),
           ),
@@ -138,7 +136,7 @@ class _AiTabState extends State<AiTab> with SingleTickerProviderStateMixin {
         _rise(
           3,
           _QuickAsks(
-            questions: ['Can $he eat grapes?', 'Threw up after dinner', 'Not eating', 'Scratching a lot'],
+            questions: ['Threw up after dinner', 'Not eating', 'Scratching a lot', 'Limping'],
             onTap: (q) => Navigator.pushNamed(context, Routes.chat, arguments: q),
           ),
         ),

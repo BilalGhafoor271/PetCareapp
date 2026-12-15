@@ -111,7 +111,6 @@ void main() {
     await push('48_triage', Routes.triage, app.ai.history(pet).first.id);
     await push('49_condition', Routes.condition, 'fleas');
     await push('50_bodymap', Routes.bodyMap);
-    await push('51_food', Routes.food);
     await push('52_firstaid', Routes.firstAid);
     await push('53_guide', Routes.guide, 'poison');
     await push('54_sos', Routes.sos);

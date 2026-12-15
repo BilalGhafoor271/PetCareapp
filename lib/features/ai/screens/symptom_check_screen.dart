@@ -108,7 +108,6 @@ class _SymptomCheckScreenState extends State<SymptomCheckScreen> {
       subtitle: 'About $name',
       gap: 0,
       bottom: PPGoButton('Check how urgent', onTap: ready ? _run : null),
-      bottomNote: 'General guidance, not a diagnosis.',
       children: [
         Text('What do you see?', style: PPText.d2.copyWith(color: c.ink)),
         const SizedBox(height: 16),

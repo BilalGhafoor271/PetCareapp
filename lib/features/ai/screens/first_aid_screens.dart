@@ -42,7 +42,6 @@ class _FirstAidScreenState extends State<FirstAidScreen> {
         );
     return PPSubPage(
       title: 'First aid',
-      subtitle: 'Works offline',
       gap: 0,
       children: [
         PPField(hint: 'Search: choking, bleeding, sting…', icon: PPIcons.search, onChanged: (v) => setState(() => _q = v)),
@@ -147,7 +146,6 @@ class GuideScreen extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 16),
-        const AiDisclaimer(text: 'First-aid basics for pet owners. Not a diagnosis.'),
       ],
     );
   }

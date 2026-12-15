@@ -8,7 +8,7 @@ import '../../../data/content.dart';
 import '../widgets/account_widgets.dart';
 import 'recovery_screens.dart';
 
-/// 02 · Create account: name, email and password, saved only on this phone (the password as a hash).
+/// 02 · Create account: name, email and password; the account is made online (Supabase).
 /// Then the gate shows "add your pet".
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -72,10 +72,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
       return fail('email', err);
     }
     context.appRead.account.set((a) => a.region = _region);
-    // Recovery code for a forgotten password (there is no email reset), shown once.
-    final code = await context.appRead.newRecoveryCode();
-    if (!mounted) return;
-    await showRecoveryCode(context, code);
+    // Phone-only accounts get a recovery code for a forgotten password, shown once.
+    // Online accounts reset it with a code sent by email instead.
+    if (!context.appRead.online) {
+      final code = await context.appRead.newRecoveryCode();
+      if (!mounted) return;
+      await showRecoveryCode(context, code);
+    }
     // The gate now shows "add your pet" (or the tabs for a returning account).
     nav.popUntil((r) => r.isFirst);
   }
@@ -108,14 +111,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 children: [
                   PPEnter(child: Text('Create your account', style: PPText.d2.copyWith(color: c.ink))),
                   const SizedBox(height: 6),
-                  PPEnter(child: Text("Save your pet's health history on this phone.", style: PPText.p.copyWith(color: c.ink2))),
+                  PPEnter(child: Text("Save your pet's health history.", style: PPText.p.copyWith(color: c.ink2))),
                   const SizedBox(height: 18),
                   PPEnter(
                     index: 1,
                     child: PPField(
                       label: 'Your name',
                       controller: _name,
-                      hint: 'e.g. Sara',
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.name],
                     ),

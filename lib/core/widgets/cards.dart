@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../icons.dart';
+import '../avatar/roaming_pet.dart';
+import '../icons/icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/text.dart';
@@ -34,7 +35,7 @@ class PPCard extends StatelessWidget {
       ),
       child: child,
     );
-    return onTap == null ? box : PPTap(onTap: onTap, semanticLabel: semanticLabel, child: box);
+    return onTap == null ? PetPerch(child: box) : PPTap(onTap: onTap, semanticLabel: semanticLabel, child: box);
   }
 }
 
@@ -146,7 +147,8 @@ class PPSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: padding,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        // the roaming pet can stand on a section heading too
+        child: PetPerch(child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           Expanded(child: Text(title, style: PPText.h3.copyWith(color: context.pp.ink))),
           if (action != null)
             PPTap(
@@ -157,7 +159,7 @@ class PPSectionHeader extends StatelessWidget {
                 child: Text(action!, style: PPText.text(13, weight: 600, color: context.pp.ink2).copyWith(decoration: TextDecoration.underline, decorationColor: context.pp.line2)),
               ),
             ),
-        ]),
+        ])),
       );
 }
 

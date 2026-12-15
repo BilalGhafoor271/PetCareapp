@@ -1,3 +1,4 @@
+import '../core/avatar/avatar_catalog.dart';
 import '../core/avatar/avatar_spec.dart';
 import 'repo.dart';
 
@@ -39,7 +40,7 @@ class Pet {
   DateTime? gotchaDay; // adoption anniversary
   AvatarSpec avatar;
 
-  /// A real photo of the pet, saved in the app's own folder on this phone, or 'asset:…' for the demo pets
+  /// A real photo of the pet, saved in the app's own folder on this phone, `sticker:<id>` for a downloaded avatar, or 'asset:…' for a bundled sample photo
   /// (null = use the cartoon [avatar]).
   String? photoPath;
 
@@ -61,42 +62,42 @@ class Pet {
   bool get insured => insurer.isNotEmpty;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'species': species,
-        'breed': breed,
-        'birthday': birthday?.toIso8601String(),
-        'weightKg': weightKg,
-        'sex': sex,
-        'neutered': neutered,
-        'allergies': allergies,
-        'conditions': conditions,
-        'insurer': insurer,
-        'policy': policy,
-        'gotchaDay': gotchaDay?.toIso8601String(),
-        'avatar': avatar.toJson(),
-        'photo': photoPath,
-        'photoBg': photoBg,
-      };
+    'id': id,
+    'name': name,
+    'species': species,
+    'breed': breed,
+    'birthday': birthday?.toIso8601String(),
+    'weightKg': weightKg,
+    'sex': sex,
+    'neutered': neutered,
+    'allergies': allergies,
+    'conditions': conditions,
+    'insurer': insurer,
+    'policy': policy,
+    'gotchaDay': gotchaDay?.toIso8601String(),
+    'avatar': avatar.toJson(),
+    'photo': photoPath,
+    'photoBg': photoBg,
+  };
 
   factory Pet.fromJson(Map<String, dynamic> j) => Pet(
-        id: j['id'],
-        name: j['name'] ?? 'Pet',
-        species: j['species'] ?? 'dog',
-        breed: j['breed'] ?? '',
-        birthday: j['birthday'] == null ? null : DateTime.tryParse(j['birthday']),
-        weightKg: (j['weightKg'] as num?)?.toDouble(),
-        sex: j['sex'] ?? 'm',
-        neutered: j['neutered'] ?? false,
-        allergies: j['allergies'] ?? '',
-        conditions: j['conditions'] ?? '',
-        insurer: j['insurer'] ?? '',
-        policy: j['policy'] ?? '',
-        gotchaDay: j['gotchaDay'] == null ? null : DateTime.tryParse(j['gotchaDay']),
-        photoPath: j['photo'] as String?,
-        photoBg: j['photoBg'] as String?,
-        avatar: AvatarSpec.fromJson((j['avatar'] as Map?)?.cast<String, dynamic>()),
-      );
+    id: j['id'],
+    name: j['name'] ?? 'Pet',
+    species: j['species'] ?? 'dog',
+    breed: j['breed'] ?? '',
+    birthday: j['birthday'] == null ? null : DateTime.tryParse(j['birthday']),
+    weightKg: (j['weightKg'] as num?)?.toDouble(),
+    sex: j['sex'] ?? 'm',
+    neutered: j['neutered'] ?? false,
+    allergies: j['allergies'] ?? '',
+    conditions: j['conditions'] ?? '',
+    insurer: j['insurer'] ?? '',
+    policy: j['policy'] ?? '',
+    gotchaDay: j['gotchaDay'] == null ? null : DateTime.tryParse(j['gotchaDay']),
+    photoPath: j['photo'] as String?,
+    photoBg: j['photoBg'] as String?,
+    avatar: AvatarSpec.fromJson((j['avatar'] as Map?)?.cast<String, dynamic>()),
+  );
 }
 
 /// The user's pets and which one is selected.
@@ -142,42 +143,67 @@ class PetsStore extends Repo {
   @override
   void fromJson(Map<String, dynamic> j) {
     pets.addAll(((j['pets'] as List?) ?? []).map((e) => Pet.fromJson((e as Map).cast<String, dynamic>())));
-    // demo pets saved before photos existed get their sample photos
+    // Avatars are the downloaded stickers: older saved values become `sticker:<id>`, and pets saved
+    // with a photo, cut-out or drawn cartoon get the sticker that matches their species (kept as they
+    // are for species without stickers, or until the list has been downloaded: see [fitStickers]).
     for (final p in pets) {
-      if (p.photoPath == null && (p.id == 'p_milo' || p.id == 'p_miso')) p.photoPath = 'asset:assets/pets/${p.id.substring(2)}.webp';
+      p.photoPath = upgradeStickerPath(p.photoPath);
+      if (isSticker(p.photoPath)) continue;
+      final demo = p.id == 'p_milo' || p.id == 'p_miso' ? 'sticker:${p.id.substring(2)}' : null;
+      p.photoPath = demo ?? defaultSticker(p.species, p.breed)?.path ?? p.photoPath;
     }
     activeId = j['activeId'];
+  }
+
+  /// After the avatar list is downloaded: pets without an avatar (added before the list arrived)
+  /// or with one that was taken off the list get the one that matches their species and breed.
+  void fitStickers() {
+    var changed = false;
+    for (final p in pets) {
+      final id = stickerIdOf(p.photoPath);
+      if (id != null && stickerById(id) != null) continue;
+      final s = defaultSticker(p.species, p.breed);
+      if (s == null) continue;
+      p.photoPath = s.path;
+      changed = true;
+    }
+    if (changed) save();
   }
 
   @override
   void seedDemo(Object services) {
     final now = DateTime.now();
-    add(Pet(
-      id: 'p_milo',
-      name: 'Milo',
-      species: 'dog',
-      breed: 'Beagle mix',
-      birthday: DateTime(now.year - 2, now.month, 1),
-      weightKg: 14.2,
-      sex: 'm',
-      neutered: true,
-      allergies: 'Chicken',
-      gotchaDay: DateTime(now.year - 3, now.month, now.day).add(const Duration(days: 18)),
-      avatar: const AvatarSpec(species: 'dog', fur: '#D9A066', ears: 'auto', pattern: 'patch', mood: 'happy', acc: 'bandana', accColor: '#FF8A3D'),
-      photoPath: 'asset:assets/pets/milo.webp',
-    ));
-    add(Pet(
-      id: 'p_miso',
-      name: 'Miso',
-      species: 'cat',
-      breed: 'British Shorthair',
-      birthday: DateTime(now.year - 7, 3, 2),
-      weightKg: 5.1,
-      sex: 'f',
-      neutered: true,
-      avatar: const AvatarSpec(species: 'cat', fur: '#A9AFB5', pattern: 'none', mood: 'calm', acc: 'bow', accColor: '#E26D9A'),
-      photoPath: 'asset:assets/pets/miso.webp',
-    ), select: false);
+    add(
+      Pet(
+        id: 'p_milo',
+        name: 'Milo',
+        species: 'dog',
+        breed: 'Beagle mix',
+        birthday: DateTime(now.year - 2, now.month, 1),
+        weightKg: 14.2,
+        sex: 'm',
+        neutered: true,
+        allergies: 'Chicken',
+        gotchaDay: DateTime(now.year - 3, now.month, now.day).add(const Duration(days: 18)),
+        avatar: const AvatarSpec(species: 'dog', fur: '#D9A066', ears: 'auto', pattern: 'patch', mood: 'happy', acc: 'bandana', accColor: '#FF8A3D'),
+        photoPath: 'sticker:milo',
+      ),
+    );
+    add(
+      Pet(
+        id: 'p_miso',
+        name: 'Miso',
+        species: 'cat',
+        breed: 'British Shorthair',
+        birthday: DateTime(now.year - 7, 3, 2),
+        weightKg: 5.1,
+        sex: 'f',
+        neutered: true,
+        avatar: const AvatarSpec(species: 'cat', fur: '#A9AFB5', pattern: 'none', mood: 'calm', acc: 'bow', accColor: '#E26D9A'),
+        photoPath: 'sticker:miso',
+      ),
+      select: false,
+    );
     activeId = 'p_milo';
     save();
   }

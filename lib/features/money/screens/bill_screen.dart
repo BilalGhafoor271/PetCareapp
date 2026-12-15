@@ -8,8 +8,8 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/format.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
-import '../../../data/bill_reader.dart';
-import '../../../data/docx_text.dart';
+import '../../../services/bill_reader.dart';
+import '../../../services/docx_text.dart';
 import '../../../data/repo.dart';
 import '../../../engine/bill_explainer.dart';
 import '../money_store.dart';
@@ -225,12 +225,6 @@ class _BillScreenState extends State<BillScreen> {
               style: PPText.text(13, weight: 600, color: c.ink).copyWith(decoration: TextDecoration.underline, decorationColor: c.line2)),
         ),
       ),
-      const SizedBox(height: 20),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        PPIcon(PPIcons.lock, size: 14, color: c.muted),
-        const SizedBox(width: 8),
-        Flexible(child: Text('Read on this phone. Nothing is uploaded.', style: PPText.xs.copyWith(color: c.muted))),
-      ]),
     ];
   }
 
@@ -531,8 +525,6 @@ class _Reading extends StatelessWidget {
         SizedBox(width: 36, height: 36, child: CircularProgressIndicator(strokeWidth: 3, color: c.ink)),
         const SizedBox(height: 16),
         Text('Reading your bill…', style: PPText.h3.copyWith(color: c.ink)),
-        const SizedBox(height: 4),
-        Text('This happens on your phone.', style: PPText.xs.copyWith(color: c.muted)),
       ]),
     );
   }

@@ -6,7 +6,7 @@ import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../community_store.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 import '../widgets/common.dart';
 import '../widgets/post_card.dart';
 
@@ -64,7 +64,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final posts = store.roomPosts(room.id);
     return PPSubPage(
       title: room.name,
-      subtitle: '${thousands(room.members)} members',
+      subtitle: room.members > 0 ? '${thousands(room.members)} members' : room.desc,
       gap: 10,
       trailing: PPIconButton(PPIcons.more, label: 'More', background: Colors.transparent, onTap: () => _more(room)),
       bottom: PPButton('Write a post', icon: PPIcons.edit, onTap: () => Navigator.pushNamed(context, Routes.newPost, arguments: room.id)),

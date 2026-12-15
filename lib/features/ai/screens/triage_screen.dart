@@ -77,7 +77,6 @@ class _TriageScreenState extends State<TriageScreen> {
       bottom: emergency
           ? PPButton('Get help now (SOS)', kind: PPButtonKind.sos, icon: PPIcons.phone, onTap: () => Navigator.pushNamed(context, Routes.sos))
           : PPButton('Done', onTap: () => Navigator.of(context).popUntil((route) => route.isFirst)),
-      bottomNote: 'General guidance, not a diagnosis.',
       children: [
         // how urgent
         PPCard(

@@ -26,8 +26,7 @@ class _SearchScreenState extends State<SearchScreen> {
   static final List<(String, String?, String, String)> _jump = [
     ('Symptom check', 'Describe what you see', Routes.symptomCheck, PPIcons.pulse),
     ("Where's the problem?", 'Tap a spot on the body', Routes.bodyMap, PPIcons.target),
-    ('First aid', 'Step-by-step, works offline', Routes.firstAid, PPIcons.aid),
-    ('Can my pet eat this?', null, Routes.food, PPIcons.bowl),
+    ('First aid', 'Step-by-step help', Routes.firstAid, PPIcons.aid),
     ('Past checks', null, Routes.aiHistory, PPIcons.history),
     ('Emergency (SOS)', 'Helplines and first aid', Routes.sos, PPIcons.siren),
   ];
@@ -37,7 +36,6 @@ class _SearchScreenState extends State<SearchScreen> {
     ("Where's the problem?", 'body map pain where hurt', Routes.bodyMap, PPIcons.target),
     ('First aid', 'first aid emergency help', Routes.firstAid, PPIcons.aid),
     ('Emergency (SOS)', 'sos emergency urgent poison helpline', Routes.sos, PPIcons.siren),
-    ('Can my pet eat this?', 'food safe toxic eat chocolate grapes', Routes.food, PPIcons.bowl),
     ('Past checks', 'ai history checks', Routes.aiHistory, PPIcons.history),
     ('Ask Petlee AI', 'chat ask question ai', Routes.chat, PPIcons.ask),
     ('Reminders', 'reminders due vaccine medicine nail trim', Routes.reminders, PPIcons.bell),
@@ -253,7 +251,6 @@ class _SearchScreenState extends State<SearchScreen> {
                   })),
               ]),
             ],
-            if (!has) Padding(padding: const EdgeInsets.only(top: 24), child: Text('Search works offline, on this phone.', style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center)),
           ],
         ),
       ),

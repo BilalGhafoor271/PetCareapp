@@ -3,25 +3,26 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/avatar_catalog.dart';
 import '../../../core/avatar/pet_avatar.dart';
-import '../../../core/avatar/pet_cutout.dart';
-import '../../../core/avatar/pet_photo.dart';
 import '../../../core/avatar/sample_photos.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
+import 'companion_screen.dart';
 
-/// Argument used by onboarding / "add a pet": after the photo screen comes the reveal.
+/// Argument used by onboarding / "add a pet": after the photo screen comes the reveal (for the
+/// first pet, setting up after sign-up, the walking companion step comes first).
 /// Other features open the studio with a plain String petId (edit, then back).
 class StudioFlow {
   const StudioFlow(this.petId);
   final String petId;
 }
 
-/// 06 · Profile photo: take or choose a photo of the pet and pick the backdrop it sits on.
-/// The pet is cut out of the photo on the phone and stands on the backdrop; the cartoon is redrawn to
-/// match the photo. Frame: the cut-out, the photo as taken, or the cartoon. The backdrop is saved to `pet.photoBg`.
+/// 06 · Avatar: pick one of the cartoon avatars (downloaded from the online project, see
+/// [StickerLibrary]; the pet's species first) and the backdrop it sits on. The avatar is saved as
+/// `pet.photoPath` (`sticker:<id>`), the backdrop as `pet.photoBg`.
 class StudioScreen extends StatefulWidget {
   const StudioScreen({super.key});
   @override
@@ -33,7 +34,8 @@ class _StudioScreenState extends State<StudioScreen> {
   bool _flow = false;
   bool _init = false;
   String? _bg; // chosen backdrop '#RRGGBB' (null = the pet's default tint)
-  String _tab = 'bg'; // bg | frame
+  String _tab = 'avatar'; // avatar | bg
+  String? _sticker; // chosen sticker path
 
   @override
   void didChangeDependencies() {
@@ -49,6 +51,32 @@ class _StudioScreenState extends State<StudioScreen> {
       _pet = arg is String ? pets.byId(arg) : pets.active;
     }
     _bg = _pet?.photoBg;
+    final p = _pet;
+    _sticker = isSticker(p?.photoPath) ? upgradeStickerPath(p!.photoPath) : null;
+    _pickDefault();
+    final lib = StickerLibrary.instance;
+    lib.addListener(_avatarsChanged);
+    if (!lib.ready) lib.refresh(); // not all downloaded yet, or it failed: try now
+  }
+
+  // before the avatars arrive there is nothing to pick; once they do, start on the pet's own
+  void _pickDefault() {
+    final p = _pet;
+    if (p == null) return;
+    final chosen = stickerIdOf(_sticker);
+    if (chosen != null && stickerById(chosen) != null) return;
+    _sticker = defaultSticker(p.species, p.breed)?.path ?? _sticker;
+  }
+
+  void _avatarsChanged() {
+    if (!mounted) return;
+    setState(_pickDefault);
+  }
+
+  @override
+  void dispose() {
+    StickerLibrary.instance.removeListener(_avatarsChanged);
+    super.dispose();
   }
 
   String get _name => _pet?.name ?? 'your pet';
@@ -69,104 +97,19 @@ class _StudioScreenState extends State<StudioScreen> {
     _setBg(options[math.Random().nextInt(options.length)]);
   }
 
-  // The photo sheet copies the new photo into the app's folder and deletes the old one at once,
-  // so the pet is updated straight away (not on "Save photo") to never point at a deleted file.
-  Future<void> _choosePhoto() async {
-    final p = _pet;
-    if (p == null) return;
-    final r = await choosePetPhoto(context, petId: p.id, petName: p.name, current: p.photoPath, avatar: p.avatar, species: p.species, breed: p.breed);
-    if (r == null || !mounted) return;
-    setState(() {
-      p.photoPath = switch (r) {
-        PetPhotoPicked(:final path) => path,
-        PetPhotoRemoved() => null,
-      };
-      if (r is PetPhotoPicked && r.avatar != null) p.avatar = r.avatar!;
-    });
-    context.appRead.pets.update(p);
-    if (r is PetPhotoPicked && isToon(r.path)) {
-      toastPP(context, '$_name, drawn as a cartoon on this phone.');
-    } else if (r is PetPhotoPicked && r.avatar != null && isCutout(r.path)) {
-      toastPP(context, '$_name is cut out, and the cartoon now matches the photo.');
-    }
-  }
-
-  // Frame "AI cartoon": the pet redrawn by the on-phone AI, made now (with the cut-out it needs) if missing.
-  Future<void> _useToon() async {
-    final p = _pet;
-    final path = p?.photoPath;
-    if (p == null) return;
-    if (path == null || path.startsWith('asset:')) return _choosePhoto();
-    var toon = toonOf(path);
-    if (toon == null) {
-      var cut = cutoutOf(path);
-      if (cut == null) {
-        final r = await cutOutWithProgress(context, originalOf(path) ?? path, petName: p.name, avatar: p.avatar, species: p.species, breed: p.breed);
-        if (r == null || !mounted) return;
-        cut = r.path;
-        p.avatar = r.spec;
-      }
-      if (!mounted) return;
-      toon = await toonWithProgress(context, cut, petName: p.name);
-      if (toon == null || !mounted) return;
-    }
-    setState(() => p.photoPath = toon);
-    context.appRead.pets.update(p);
-  }
-
-  // Frame "Cut-out": use the cut-out, making it now for a photo that doesn't have one yet.
-  Future<void> _useCutout() async {
-    final p = _pet;
-    final path = p?.photoPath;
-    if (p == null) return;
-    if (path == null || path.startsWith('asset:')) return _choosePhoto();
-    var cut = cutoutOf(path);
-    if (cut == null) {
-      final r = await cutOutWithProgress(context, originalOf(path) ?? path, petName: p.name, avatar: p.avatar, species: p.species, breed: p.breed);
-      if (r == null || !mounted) return;
-      cut = r.path;
-      p.avatar = r.spec;
-    }
-    setState(() => p.photoPath = cut);
-    context.appRead.pets.update(p);
-  }
-
-  // Frame "Photo": the photo as it was taken.
-  void _usePhoto() {
-    final p = _pet;
-    final path = p?.photoPath;
-    if (p == null) return;
-    if (path == null) {
-      _choosePhoto();
-      return;
-    }
-    final orig = path.startsWith('asset:') ? path : originalOf(path);
-    if (orig == null || orig == path) return;
-    setState(() => p.photoPath = orig);
-    context.appRead.pets.update(p);
-  }
-
-  // Back to the cartoon: forget the photo (and delete the copy in the app's own folder, as the photo sheet does).
-  Future<void> _useCartoon() async {
-    final p = _pet;
-    final path = p?.photoPath;
-    if (p == null || path == null) return;
-    setState(() => p.photoPath = null);
-    context.appRead.pets.update(p);
-    await deletePetPhoto(path);
-  }
-
   void _save() {
     final p = _pet;
     final nav = Navigator.of(context);
     if (p != null) {
       p.photoBg = _bg;
+      if (_sticker != null) p.photoPath = _sticker;
       context.appRead.pets.update(p);
     }
     if (_flow && p != null) {
-      nav.pushReplacementNamed(Routes.reveal, arguments: p.id);
+      final first = context.appRead.pets.pets.length <= 1;
+      nav.pushReplacementNamed(first ? Routes.companion : Routes.reveal, arguments: first ? CompanionFlow(p.id) : p.id);
     } else {
-      toastPP(context, "$_name's photo is saved");
+      toastPP(context, "$_name's avatar is saved");
       nav.pop();
     }
   }
@@ -202,12 +145,7 @@ class _StudioScreenState extends State<StudioScreen> {
     final c = context.pp;
     final p = _pet;
     final name = kPhotoBackdrops.where((b) => b.$2 == _shownBg).firstOrNull?.$1 ?? 'Brand tint';
-    final own = p?.photoPath != null && !p!.photoPath!.startsWith('asset:') && !isCutout(p.photoPath);
-    final note = p?.photoPath == null
-        ? ' Shows behind $_name\'s cartoon.'
-        : own
-            ? ' Shows around the photo.'
-            : ' $_name stands on it.';
+    final note = p == null ? '' : ' $_name sits on it.';
     Widget row(int from) => Row(children: [for (final (n, hex) in kPhotoBackdrops.sublist(from, from + 4)) Expanded(child: Center(child: _swatch(n, hex)))]);
     return Column(key: const ValueKey('bg'), mainAxisSize: MainAxisSize.min, children: [
       row(0),
@@ -227,72 +165,70 @@ class _StudioScreenState extends State<StudioScreen> {
     ]);
   }
 
-  // "Frame": what fills the circle, the pet's photo or the cartoon avatar.
-  Widget _frames() {
+  // "Avatar": the downloaded cartoon avatars, the pet's own species first.
+  Widget _stickers() {
     final c = context.pp;
     final p = _pet;
     if (p == null) return const SizedBox.shrink();
-    final path = p.photoPath;
-    final hasPhoto = path != null;
-    final sample = path != null && path.startsWith('asset:');
-    final cut = path == null || sample ? null : cutoutOf(path);
-    final toon = path == null || sample ? null : toonOf(path);
-    final orig = path == null || sample ? null : originalOf(path);
-    Widget circle(String? photo) => photo == null
-        ? Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(color: hexColor(_shownBg), shape: BoxShape.circle),
-            alignment: Alignment.center,
-            child: PPIcon(PPIcons.camera, size: 24, color: _shownBg == '#2A2C36' ? Colors.white : PPColors.onYolk),
-          )
-        : PetAvatar(spec: p.avatar, photo: photo, size: 64, background: _shownBg, animate: false, label: '');
-    Widget tile(String label, bool on, Widget pic, VoidCallback onTap) => Expanded(
-          child: PPTap(
-            onTap: onTap,
-            selected: on,
-            semanticLabel: label,
-            child: AnimatedContainer(
-              duration: PPMotion.select,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              decoration: BoxDecoration(
-                color: on ? c.btn : c.surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: on ? Colors.transparent : c.line),
+    final lib = StickerLibrary.instance;
+    final list = stickersFor(p.species);
+    if (list.isEmpty || !lib.ready) {
+      // the avatars are still downloading (or could not be): they are shown once all are here
+      final failed = !lib.busy && !lib.ready;
+      return SizedBox(
+        key: const ValueKey('avatar'),
+        height: 236,
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          if (!failed) const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(height: 14),
+          Text(failed ? (lib.problem ?? 'Some avatars could not be downloaded. Check your internet connection.') : avatarsDownloading(lib),
+              textAlign: TextAlign.center, style: PPText.sm.copyWith(color: c.muted)),
+          if (failed) ...[
+            const SizedBox(height: 14),
+            PPButton('Try again', kind: PPButtonKind.secondary, expand: false, height: 44, onTap: lib.refresh),
+          ],
+        ]),
+      );
+    }
+    final chosen = list.where((s) => s.path == _sticker).firstOrNull;
+    return Column(key: const ValueKey('avatar'), mainAxisSize: MainAxisSize.min, children: [
+      SizedBox(
+        height: 236,
+        child: GridView.builder(
+          padding: EdgeInsets.zero,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 10),
+          itemCount: list.length,
+          itemBuilder: (context, i) {
+            final s = list[i];
+            final on = s.path == _sticker;
+            return PPTap(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _sticker = s.path);
+              },
+              selected: on,
+              semanticLabel: s.label,
+              child: AnimatedContainer(
+                duration: PPMotion.select,
+                decoration: BoxDecoration(
+                  color: hexColor(_shownBg),
+                  shape: BoxShape.circle,
+                  boxShadow: on ? [BoxShadow(color: c.surface3, spreadRadius: 2), BoxShadow(color: c.ink, spreadRadius: 4)] : [BoxShadow(color: c.line2, spreadRadius: 1)],
+                ),
+                child: ClipOval(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                    child: StickerImage(s.id, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: 200),
+                  ),
+                ),
               ),
-              child: Column(children: [
-                pic,
-                const SizedBox(height: 8),
-                Text(label, style: PPText.text(13, weight: 600, color: on ? c.btnFg : c.ink)),
-              ]),
-            ),
-          ),
-        );
-    return Column(key: const ValueKey('frame'), mainAxisSize: MainAxisSize.min, children: [
-      Row(children: [
-        if (!sample) ...[
-          tile('AI cartoon', isToon(path), circle(toon ?? cut ?? orig), _useToon),
-          const SizedBox(width: 8),
-          tile('Cut-out', isCutout(path) && !isToon(path), circle(cut ?? orig), _useCutout),
-          const SizedBox(width: 8),
-        ],
-        tile('Photo', hasPhoto && !isCutout(path), circle(sample ? path : orig), _usePhoto),
-        const SizedBox(width: 8),
-        tile('Cartoon', !hasPhoto, PetAvatar(spec: p.avatar, size: 64, background: _shownBg, animate: false, label: ''), hasPhoto ? _useCartoon : () {}),
-      ]),
-      const SizedBox(height: 10),
-      Text(
-          !hasPhoto
-              ? 'Add a photo: Petlee cuts $_name out and draws the cartoon to match.'
-              : isToon(path)
-                  ? '$_name, drawn as a cartoon by AI on this phone.'
-                  : isCutout(path)
-                  ? '$_name, cut out of the photo on this phone.'
-                  : sample
-                      ? 'Tap Cartoon to go back to $_name\'s drawn avatar.'
-                      : 'Tap AI cartoon to draw $_name as a cartoon.',
-          textAlign: TextAlign.center,
-          style: PPText.xs.copyWith(color: c.muted)),
+            );
+          },
+        ),
+      ),
+      const SizedBox(height: 8),
+      Text(chosen == null ? 'Tap an avatar for $_name.' : chosen.label,
+          textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
     ]);
   }
 
@@ -316,7 +252,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('Profile photo', style: PPText.h4.copyWith(color: c.ink)),
+                    Text('Avatar', style: PPText.h4.copyWith(color: c.ink)),
                     Text('For $_name', style: PPText.text(12, color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),
                 ),
@@ -329,7 +265,7 @@ class _StudioScreenState extends State<StudioScreen> {
             padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
             child: SizedBox(
               width: double.infinity,
-              child: PPEnter(child: Text('Make it look\nlike $_name.', style: PPText.d2.copyWith(color: c.ink))),
+              child: PPEnter(child: Text('Pick an avatar\nfor $_name.', style: PPText.d2.copyWith(color: c.ink))),
             ),
           ),
           Expanded(
@@ -341,19 +277,19 @@ class _StudioScreenState extends State<StudioScreen> {
                     : AnimatedSwitcher(
                         duration: PPMotion.select,
                         child: PetAvatar(
-                          key: ValueKey('${p.photoPath}|$_shownBg'),
+                          key: ValueKey('$_sticker|$_shownBg'),
                           spec: p.avatar,
-                          photo: p.photoPath,
+                          photo: _sticker ?? p.photoPath,
                           size: size,
                           background: _shownBg,
-                          animate: p.photoPath == null,
-                          label: "$_name's profile photo",
+                          animate: false,
+                          label: "$_name's avatar",
                         ),
                       ),
               );
             }),
           ),
-          // the sheet (design: surface, radius 32, handle, chips + camera/photos buttons, 8 swatches, Save photo)
+          // the sheet: Avatar / Background chips, sticker grid or 8 swatches, Save avatar
           Container(
             decoration: BoxDecoration(
               color: c.surface,
@@ -369,26 +305,22 @@ class _StudioScreenState extends State<StudioScreen> {
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(children: [
-                      PPChip('Background', selected: _tab == 'bg', expand: false, onTap: () => setState(() => _tab = 'bg')),
+                      PPChip('Avatar', selected: _tab == 'avatar', expand: false, onTap: () => setState(() => _tab = 'avatar')),
                       const SizedBox(width: 8),
-                      PPChip('Frame', selected: _tab == 'frame', expand: false, onTap: () => setState(() => _tab = 'frame')),
+                      PPChip('Background', selected: _tab == 'bg', expand: false, onTap: () => setState(() => _tab = 'bg')),
                     ]),
                   ),
                 ),
-                const SizedBox(width: 8),
-                PPIconButton(PPIcons.camera, label: 'Take a photo', iconSize: 18, onTap: _choosePhoto),
-                const SizedBox(width: 8),
-                PPIconButton(PPIcons.image, label: 'Choose from your photos', iconSize: 18, onTap: _choosePhoto),
               ]),
               const SizedBox(height: 18),
               AnimatedSize(
                 duration: const Duration(milliseconds: 250),
                 curve: PPMotion.standard,
                 alignment: Alignment.topCenter,
-                child: _tab == 'bg' ? _backdrops() : _frames(),
+                child: _tab == 'bg' ? _backdrops() : _stickers(),
               ),
               const SizedBox(height: 18),
-              PPButton('Save photo', onTap: _save),
+              PPButton('Save avatar', onTap: _save),
             ]),
           ),
         ]),

@@ -22,12 +22,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
-import com.google.android.gms.common.moduleinstall.ModuleInstall
-import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.embedding.android.FlutterActivity
@@ -69,23 +65,6 @@ class MainActivity : FlutterActivity() {
                     }
                     else -> result.notImplemented()
                 }
-            }
-        }
-        // Lifts the pet out of a photo on the phone (ML Kit subject segmentation): see-through PNG.
-        worker.execute { try { ensureCutoutModel(0) } catch (e: Exception) {} } // fetch the model early
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "petlee/pet_cutout").setMethodCallHandler { call, result ->
-            val src = call.argument<String>("path")
-            val dest = call.argument<String>("dest")
-            if (call.method != "cutout" || src == null || dest == null) {
-                result.notImplemented()
-                return@setMethodCallHandler
-            }
-            worker.execute {
-                val out: Map<String, Any> = try {
-                    if (!ensureCutoutModel(20)) mapOf("ok" to false, "why" to "model")
-                    else mapOf("ok" to cutOut(src, dest))
-                } catch (e: Exception) { mapOf("ok" to false) }
-                Handler(Looper.getMainLooper()).post { result.success(out) }
             }
         }
         // Reads the text of a bill photo or PDF on the phone (ML Kit bundled model, no internet).
@@ -144,51 +123,6 @@ class MainActivity : FlutterActivity() {
         // location is what matters; step counting is a bonus
         val ok = permissions.indices.all { permissions[it] == Manifest.permission.ACTIVITY_RECOGNITION || grantResults.getOrNull(it) == PackageManager.PERMISSION_GRANTED }
         d(ok)
-    }
-
-    /** Cuts the pet out of [src] and writes it, cropped to the pet, as a see-through PNG to [dest]. */
-    private fun cutOut(src: String, dest: String): Boolean {
-        val image = InputImage.fromFilePath(this, android.net.Uri.fromFile(File(src)))
-        val segmenter = SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundBitmap().build())
-        val fg = try { Tasks.await(segmenter.process(image)).foregroundBitmap } finally { segmenter.close() } ?: return false
-        // crop to the visible pixels
-        val w = fg.width
-        val h = fg.height
-        val px = IntArray(w * h)
-        fg.getPixels(px, 0, w, 0, 0, w, h)
-        var x0 = w; var y0 = h; var x1 = -1; var y1 = -1
-        for (y in 0 until h) for (x in 0 until w) {
-            if ((px[y * w + x] ushr 24) > 16) {
-                if (x < x0) x0 = x
-                if (x > x1) x1 = x
-                if (y < y0) y0 = y
-                if (y > y1) y1 = y
-            }
-        }
-        if (x1 < 0 || (x1 - x0) * (y1 - y0) < w * h / 50) return false // nothing (or almost nothing) found
-        val crop = Bitmap.createBitmap(fg, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
-        File(dest).outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return true
-    }
-
-    /**
-     * The cut-out model comes with Google Play services (no key, photos never leave the phone).
-     * Asks for it if it isn't on the phone yet and waits up to [waitSeconds] for it to arrive.
-     */
-    private fun ensureCutoutModel(waitSeconds: Int): Boolean {
-        val segmenter = SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundBitmap().build())
-        try {
-            val modules = ModuleInstall.getClient(this)
-            if (Tasks.await(modules.areModulesAvailable(segmenter)).areModulesAvailable()) return true
-            Tasks.await(modules.installModules(ModuleInstallRequest.newBuilder().addApi(segmenter).build()))
-            for (i in 0 until waitSeconds) {
-                Thread.sleep(1000)
-                if (Tasks.await(modules.areModulesAvailable(segmenter)).areModulesAvailable()) return true
-            }
-            return false
-        } finally {
-            segmenter.close()
-        }
     }
 
     private fun readImage(path: String): List<Map<String, Any>> {

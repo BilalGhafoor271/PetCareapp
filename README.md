@@ -1,16 +1,20 @@
 # Petlee
 
-A pet-care app for Android and iOS, built with Flutter. It works fully offline: the symptom checker runs on the phone, with no cloud APIs and no API keys.
+A pet-care app for Android and iOS, built with Flutter. Accounts, pet data and Lost & found are saved online in Supabase. The AI (symptom checker, chat) runs only on the phone, with no AI cloud APIs.
 
 - **Home:** your pet's avatar, wellness score, daily care, streak and diary
 - **Health:** daily check-in (with who logged it), weight, medicines, vaccines, documents and reminders, with phone notifications scheduled on the device
 - **Money:** spending by month and category, budget and emergency fund
-- **Community:** lost & found (post, share, edit, mark reunited), adoption, breeding partners, chat rooms and a QR pet tag (other people's posts are labelled sample data)
-- **AI (on device):** symptom check, body map, first-aid guides, food safety checker and chat
+- **Community:** lost & found shared with everyone (each post saves its spot on the map and opens in Google Maps; call the poster, add a sighting, mark reunited), adoption, breeding partners, chat rooms and a QR pet tag
+- **AI (on device):** symptom check, body map, first-aid guides and chat
 
 Health content is first aid first: home care steps and generic medicine names, never doses. Food advice respects the pet's allergies.
 
-Accounts live only on the phone (password stored as a salted hash). Each account gets a recovery code at sign-up for a forgotten password.
+Accounts use Supabase Auth (email and password; a forgotten password is reset with a code sent by email). Each account's data is kept on the phone and synced to the `user_stores` table, newest change wins. Every table has Row Level Security, so people can only read and change their own data; Lost & found reports can be read by everyone signed in.
+
+Pet avatars (38 cartoon dogs, cats and bunnies) are not inside the app: after install it downloads the list (`avatars` table) and the pictures (public `avatars` storage bucket) once, keeps them on the phone, and checks for new ones each time it starts. The pictures and the list are in `supabase/avatars/`.
+
+Walking companion (Settings > Walking companion, off until turned on): a pet that walks and plays around the app. Each companion is the walking version of an avatar (now the Beagle pup, the Beagle, the Golden Retriever and the Husky, and two cats: the British Shorthair and the Orange Tabby; a cat gets a cat first): the pet drawn side-on and cut into pieces, so its legs really walk and trot, and when it eats it lowers its head and neck into the bowl. You pick which one; its pieces are downloaded the first time it is shown.
 
 ## The on-device model
 
@@ -34,7 +38,13 @@ flutter test                    # engine, offline AI and every-screen smoke test
 flutter run                     # on a connected phone, emulator or simulator
 ```
 
-Tap **Try the demo account** on the log-in screen to explore with sample pets.
+The app connects to the Supabase project set in `lib/data/backend_config.dart` (project URL and publishable key, which are public). `integration_test/` has tests that run against it on a simulator:
+
+```bash
+flutter test integration_test/cloud_sync_test.dart -d <simulator id>
+flutter test integration_test/lost_found_cloud_test.dart -d <simulator id>
+flutter test integration_test/avatars_cloud_test.dart -d <simulator id>
+```
 
 ## Build
 
@@ -48,17 +58,32 @@ The release APK is signed with the debug key by default. For the Play Store, set
 ## Project layout
 
 ```
+android/ ios/ web/   platform projects
 lib/
-├── core/       theme tokens, icons, widgets, animated pet avatar, routes, formatting
-├── data/       on-device storage (per account), account and pets stores, app content
-├── engine/     symptom model, condition ranking and triage rules
-├── features/   home, health, money, community, ai, account (each has its own store, tab and routes)
-└── shell/      bottom tab bar
+├── core/            theme, icons/, widgets, avatar/ (pet stickers and the walking companion), routes, formatting
+├── data/            stores saved per account (repo, account, pets), Supabase connection (cloud, backend_config), app content
+├── services/        phone features: location (walk_watch), reminders, bill and document readers
+├── engine/          on-device symptom model, condition ranking and triage rules
+├── features/        home, health, money, community, ai, account (each has its own store, tab and routes)
+└── shell/           bottom tab bar
 assets/
-├── data/       model.json, conditions.json, content.json
-└── fonts/      Bricolage Grotesque and Figtree (SIL Open Font License)
-test/           engine parity, offline AI, smoke and screenshot tests
+├── data/            model.json, conditions.json, content.json
+└── fonts/           Bricolage Grotesque and Figtree (SIL Open Font License)
+supabase/            backend: config.toml, migrations/ (tables, Row Level Security) and avatars/ (the avatar pictures and list, uploaded to the project)
+test/                engine parity, offline AI, smoke and screenshot tests
+integration_test/    real-app tests against the online Supabase project
 ```
+
+### Backend (Supabase)
+
+Database changes are SQL files in `supabase/migrations/`. To send new ones to the online project, put the access token and project ref in `supabase/.env.local` (never committed), then from this folder:
+
+```bash
+set -a && . supabase/.env.local && set +a
+supabase db push --remote
+```
+
+New avatar pictures are uploaded the same way: `supabase storage cp --remote supabase/avatars/<file> ss:///avatars/<file>` (see `supabase/avatars/README.md`).
 
 Features never import each other. They open each other's screens by route name (`lib/core/routes.dart`).
 

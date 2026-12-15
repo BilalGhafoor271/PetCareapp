@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format.dart';
+import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/content.dart';
@@ -51,10 +52,10 @@ PPBadge checkTag(BuildContext context, AiCheck x) {
 PPListRow checkRow(BuildContext context, AiCheck x, {VoidCallback? onTap}) =>
     PPListRow(divider: false, title: x.title, subtitle: '${x.kindLabel} · ${Fmt.dayLabel(x.date)}', trailing: checkTag(context, x), onTap: onTap);
 
-/// Opens a saved check: food → food safety, symptom → its saved result.
-void openCheck(BuildContext context, AiCheck c, {required String foodRoute, required String triageRoute}) {
+/// Opens a saved check: a food question → asks it again in the chat, symptom → its saved result.
+void openCheck(BuildContext context, AiCheck c, {required String triageRoute}) {
   if (c.kind == 'food') {
-    Navigator.pushNamed(context, foodRoute);
+    Navigator.pushNamed(context, Routes.chat, arguments: c.title);
   } else if (context.appRead.ai.savedResult(c.id) != null) {
     Navigator.pushNamed(context, triageRoute, arguments: c.id);
   } else {

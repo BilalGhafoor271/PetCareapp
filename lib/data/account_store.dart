@@ -33,14 +33,18 @@ class AccountStore extends Repo {
   bool analytics = false;
   bool marketing = false;
 
-
   // AI runs fully on the device (no network APIs).
   bool aiMemory = true; // remember facts from chats
 
   // gamification shown on Home
   int bondLevel = 1;
 
+  // the walking companion: a pet that walks and plays around the app (off until you turn it on)
+  bool companion = false;
+  String companionId = ''; // the avatar whose walking version it is ('' = the best match for the active pet)
+
   String get firstName => name.trim().isEmpty ? 'there' : name.trim().split(' ').first;
+
   /// The name saved on check-ins: the chosen helper, or the owner.
   String get logger => loggedBy.isNotEmpty && helpers.contains(loggedBy) ? loggedBy : firstName;
 
@@ -68,18 +72,37 @@ class AccountStore extends Repo {
     analytics = marketing = false;
     aiMemory = true;
     bondLevel = 1;
+    companion = false;
+    companionId = '';
   }
 
   @override
   Map<String, dynamic> toJson() => {
-        'email': email, 'name': name, 'phone': phone, 'createdAt': createdAt?.toIso8601String(),
-        'region': region, 'weightUnit': weightUnit, 'theme': theme,
-        'notifyReminders': notifyReminders, 'notifyDailyCheckIn': notifyDailyCheckIn, 'checkInTime': checkInTime, 'notifyCommunity': notifyCommunity,
-        'notifyCare': notifyCare, 'walkCheck': walkCheck, 'homeLat': homeLat, 'homeLng': homeLng,
-        'shareWithFamily': shareWithFamily, 'helpers': helpers, 'loggedBy': loggedBy, 'analytics': analytics, 'marketing': marketing,
-        'aiMemory': aiMemory,
-        'bondLevel': bondLevel,
-      };
+    'email': email,
+    'name': name,
+    'phone': phone,
+    'createdAt': createdAt?.toIso8601String(),
+    'region': region,
+    'weightUnit': weightUnit,
+    'theme': theme,
+    'notifyReminders': notifyReminders,
+    'notifyDailyCheckIn': notifyDailyCheckIn,
+    'checkInTime': checkInTime,
+    'notifyCommunity': notifyCommunity,
+    'notifyCare': notifyCare,
+    'walkCheck': walkCheck,
+    'homeLat': homeLat,
+    'homeLng': homeLng,
+    'shareWithFamily': shareWithFamily,
+    'helpers': helpers,
+    'loggedBy': loggedBy,
+    'analytics': analytics,
+    'marketing': marketing,
+    'aiMemory': aiMemory,
+    'bondLevel': bondLevel,
+    'companion': companion,
+    'companionId': companionId,
+  };
 
   @override
   void fromJson(Map<String, dynamic> j) {
@@ -105,6 +128,8 @@ class AccountStore extends Repo {
     marketing = j['marketing'] ?? false;
     aiMemory = j['aiMemory'] ?? true;
     bondLevel = j['bondLevel'] ?? 1;
+    companion = j['companion'] ?? false;
+    companionId = j['companionId'] ?? '';
   }
 
   @override

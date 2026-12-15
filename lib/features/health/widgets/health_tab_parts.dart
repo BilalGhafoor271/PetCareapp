@@ -7,7 +7,7 @@ import '../../../core/avatar/sample_photos.dart';
 import '../../../core/format.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 
 /// Small building blocks for the Health tab in the "unslopped" style:
 /// corners by size (buttons 14, chips 10, tags 6, cards 20, inner tiles 12), no pills,

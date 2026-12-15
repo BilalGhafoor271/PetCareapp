@@ -11,7 +11,7 @@ import 'health_store.dart';
 import 'widgets/check_in_sheet.dart';
 import 'widgets/health_tab_parts.dart';
 import 'widgets/health_widgets.dart';
-import '../../core/line_icons.dart';
+import '../../core/icons/line_icons.dart';
 
 /// Health tab.
 /// Today: "How is Milo today?" (one tap), Quick log, and the pet's records at a glance.

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../icons.dart';
+import '../icons/icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/text.dart';

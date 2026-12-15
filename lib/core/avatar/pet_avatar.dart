@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'avatar_catalog.dart';
 import '../theme/motion.dart';
 import '../theme/text.dart';
 import 'avatar_spec.dart';
@@ -36,7 +37,7 @@ class PetAvatar extends StatefulWidget {
   final String label;
 
   /// A real photo of the pet, shown instead of the cartoon: a file path on this phone, or
-  /// 'asset:assets/pets/milo.webp' for the bundled sample photos (cut-outs placed on the tint, as in the design).
+  /// 'asset:assets/pets/milo.webp' for the bundled sample photos, 'sticker:milo' for a downloaded avatar (cut-outs placed on the tint, as in the design).
   final String? photo;
 
   @override
@@ -184,7 +185,7 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final photo = widget.photo;
-    if (photo != null && photo.startsWith('asset:')) {
+    if (isAppPicture(photo)) {
       _syncTicker(false);
       final s = widget.size;
       // design: the cut-out sits on the circle tint, 112/120 wide, resting on the bottom edge
@@ -198,7 +199,7 @@ class _PetAvatarState extends State<PetAvatar> with SingleTickerProviderStateMix
           clipBehavior: widget.background == null ? Clip.none : Clip.antiAlias,
           child: Padding(
             padding: EdgeInsets.fromLTRB(s * 4 / 120, s * 9 / 120, s * 4 / 120, 0),
-            child: Image.asset(photo.substring(6), fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (s * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true),
+            child: appPicture(photo!, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (s * MediaQuery.devicePixelRatioOf(context)).round()),
           ),
         ),
       );

@@ -5,7 +5,6 @@ import 'screens/body_map_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/condition_screen.dart';
 import 'screens/first_aid_screens.dart';
-import 'screens/food_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/symptom_check_screen.dart';
 import 'screens/triage_screen.dart';
@@ -20,6 +19,5 @@ final Map<String, WidgetBuilder> aiRoutes = {
   Routes.firstAid: (_) => const FirstAidScreen(),
   Routes.guide: (_) => const GuideScreen(),
   Routes.sos: (_) => const SosScreen(),
-  Routes.food: (_) => const FoodScreen(),
   Routes.aiHistory: (_) => const AiHistoryScreen(),
 };

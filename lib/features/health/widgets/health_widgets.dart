@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/avatar_catalog.dart';
 import '../../../core/avatar/pet_cutout.dart';
 import '../../../core/avatar/pet_avatar.dart';
 import '../../../core/avatar/sample_photos.dart';
@@ -11,7 +12,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
 import '../health_store.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 
 /// The pet the Health screens are showing (the app's active pet).
 Pet? healthPet(BuildContext context) => context.app.pets.active;
@@ -309,17 +310,17 @@ class MoodFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final photo = pet.photoPath;
     Widget? img;
-    if (photo != null && photo.startsWith('asset:')) {
-      var path = photo.substring(6);
-      if (path == 'assets/pets/milo.webp' && mood != 'good') path = 'assets/pets/milo_$mood.webp';
+    if (isAppPicture(photo)) {
+      // the sample Milo photo has a picture per mood
+      final path = photo == 'asset:assets/pets/milo.webp' && mood != 'good' ? 'asset:assets/pets/milo_$mood.webp' : photo!;
       if (bare) {
         return SizedBox(
           width: size,
           height: size,
-          child: Image.asset(path, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true),
+          child: appPicture(path, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round()),
         );
       }
-      img = Image.asset(path, fit: BoxFit.cover, alignment: Alignment.topCenter, cacheWidth: (size * 1.3 * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true);
+      img = appPicture(path, fit: BoxFit.cover, alignment: Alignment.topCenter, cacheWidth: (size * 1.3 * MediaQuery.devicePixelRatioOf(context)).round());
     } else if (isCutout(photo) && File(photo!).existsSync()) {
       if (bare) {
         return SizedBox(

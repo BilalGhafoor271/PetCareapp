@@ -7,7 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
-import '../../../data/walk_watch.dart';
+import '../../../services/walk_watch.dart';
 import '../community_store.dart';
 import 'common.dart';
 

@@ -63,8 +63,7 @@ void main() {
       '17_triage': ['HOW URGENT', '~Treat at home and watch'],
       '10_lost': ['~Ginger tabby', 'Message Ayesha'],
       '12_breeding': ['Find a partner for Milo', '~can\'t be listed'],
-      '14_ai': ['Start symptom check', 'Food check'],
-      '19_food': ['Chocolate', '~Grapes'],
+      '14_ai': ['Start symptom check', 'First aid'],
     };
     final rects = <String, List<double>>{};
 
@@ -193,7 +192,6 @@ void main() {
     await page('16_symptoms', Routes.symptomCheck, const ['Vomiting']);
     await page('17_triage', Routes.triage, app.ai.history(pet).first.id, [700]);
     await page('18_bodymap', Routes.bodyMap);
-    await page('19_food', Routes.food);
     await page('20_firstaid', Routes.firstAid);
     await page('21_sos', Routes.sos);
 

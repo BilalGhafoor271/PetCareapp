@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/avatar/avatar_spec.dart';
 import '../../../core/avatar/sample_photos.dart';
@@ -13,7 +14,7 @@ import '../../../data/app_services.dart';
 import '../community_store.dart';
 import '../widgets/common.dart';
 import '../widgets/pet_map.dart';
-import '../../../core/line_icons.dart';
+import '../../../core/icons/line_icons.dart';
 
 /// A lost or found report. Args: String lostId.
 class LostDetailScreen extends StatelessWidget {
@@ -23,14 +24,15 @@ class LostDetailScreen extends StatelessWidget {
         l.isLost ? 'LOST ${speciesLabel(l.species).toUpperCase()}: ${l.name}' : 'FOUND ${speciesLabel(l.species).toUpperCase()}: ${l.name}',
         '${l.isLost ? 'Last seen' : 'Found'}: ${l.area}, ${Fmt.ago(l.when)}',
         if (l.desc.isNotEmpty) l.desc,
-        'Message ${l.mine ? 'me' : l.by} in the Petlee app',
+        if (l.phone.isNotEmpty) 'Call ${l.phone}',
+        if (l.lat != null && l.lng != null) 'Map: https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}',
         'Shared from Petlee',
       ].join('\n');
 
-  /// Opens the in-app chat with the person who posted.
-  void _message(BuildContext context, LostPet l) {
-    final t = context.appRead.community.threadFor(type: 'lost', peerId: l.id, peerName: l.by, about: l.name);
-    Navigator.pushNamed(context, Routes.thread, arguments: t.id);
+  /// Calls the person who posted, with the phone's dialler.
+  Future<void> _call(BuildContext context, LostPet l) async {
+    final ok = await launchUrl(Uri(scheme: 'tel', path: l.phone.replaceAll(RegExp(r'[^+0-9]'), ''))).catchError((_) => false);
+    if (!ok && context.mounted) toastPP(context, 'Could not start a call. The number is ${l.phone}');
   }
 
   Future<void> _seen(BuildContext context, LostPet l) async {
@@ -46,9 +48,9 @@ class LostDetailScreen extends StatelessWidget {
           hint: l.isLost ? 'e.g. Under a car on Oak Street, 10 minutes ago' : 'e.g. Yes! She has a white patch on her chest',
         ),
         const SizedBox(height: 8),
-        Text('We\'ll send this to ${l.by} and add it to the post.', style: PPText.caption.copyWith(color: ctx.pp.muted)),
+        Text('This is added to the post for ${l.by} and everyone to see.', style: PPText.caption.copyWith(color: ctx.pp.muted)),
         const SizedBox(height: 16),
-        PPButton('Send to ${l.by.split(' ').first}', onTap: () => Navigator.pop(ctx, true)),
+        PPButton('Add to the post', onTap: () => Navigator.pop(ctx, true)),
       ]),
     );
     final text = where.text.trim();
@@ -58,9 +60,7 @@ class LostDetailScreen extends StatelessWidget {
     final app = context.appRead;
     final store = app.community;
     store.addSighting(l.id, text, app.account.firstName);
-    final t = store.threadFor(type: 'lost', peerId: l.id, peerName: l.by, about: l.name);
-    store.send(t.id, l.isLost ? 'I think I saw ${l.name}: $text' : 'About the ${speciesLabel(l.species).toLowerCase()} you found: $text');
-    toastPP(context, 'Sent. Thank you for helping!');
+    toastPP(context, l.phone.isNotEmpty ? 'Added. You can also call ${l.by.split(' ').first}.' : 'Added. Thank you for helping!');
   }
 
   Future<void> _edit(BuildContext context, LostPet l) async {
@@ -102,7 +102,7 @@ class LostDetailScreen extends StatelessWidget {
       title: 'Share to a room',
       builder: (ctx) => rooms.isEmpty
           ? const PPEmpty('Join a room first, then you can share posts there.')
-          : PPGroup(children: [for (final r in rooms) PPListRow(leading: PetShot(name: r.face, size: 38), title: r.name, subtitle: '${thousands(r.members)} members', chevron: true, onTap: () => Navigator.pop(ctx, r))]),
+          : PPGroup(children: [for (final r in rooms) PPListRow(leading: PetShot(name: r.face, size: 38), title: r.name, subtitle: r.members > 0 ? '${thousands(r.members)} members' : r.desc, chevron: true, onTap: () => Navigator.pop(ctx, r))]),
     );
     if (room == null || !context.mounted) return;
     final what = l.isLost ? 'Please look out for ${l.name}, lost near ${l.area} ${agoLong(l.when)}.' : 'A ${speciesLabel(l.species).toLowerCase()} was found near ${l.area}. Is it yours or a neighbour\'s?';
@@ -172,9 +172,9 @@ class LostDetailScreen extends StatelessWidget {
         if (l.open)
           Row(children: [
             Expanded(
-              child: l.mine
+              child: l.mine || l.phone.isEmpty
                   ? PPButton('Share', kind: PPButtonKind.outline, icon: PPIcons.upload, height: 44, onTap: () => shareText(_shareText(context, l)))
-                  : PPButton('Message $first', kind: PPButtonKind.outline, icon: PPIcons.chat, height: 44, onTap: () => _message(context, l)),
+                  : PPButton('Call $first', kind: PPButtonKind.outline, icon: PPIcons.phone, height: 44, onTap: () => _call(context, l)),
             ),
             const SizedBox(width: 10),
             PPTap(
@@ -254,8 +254,10 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
   final _name = TextEditingController();
   final _area = TextEditingController();
   final _desc = TextEditingController();
+  final _phone = TextEditingController();
   final _map = PetMapController();
   LatLng? _at; // the pin: where they were last seen / found
+  bool _located = false; // the phone's location is known (needed to post)
   bool _init = false;
 
   @override
@@ -266,12 +268,16 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
     final app = context.appRead;
     _kind = routeArg(context) == 'found' ? 'found' : 'lost';
     _petId = app.pets.active?.id;
+    _phone.text = app.account.phone;
     _at = mapCentre(app);
     // start the pin where the phone is (asks for location while using the app, once)
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final here = await locateMe(context);
       if (here != null && mounted) {
-        setState(() => _at = here);
+        setState(() {
+          _at = here;
+          _located = true;
+        });
         try {
           _map.move(here, 16);
         } catch (_) {
@@ -283,7 +289,7 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
 
   @override
   void dispose() {
-    for (final t in [_name, _area, _desc]) {
+    for (final t in [_name, _area, _desc, _phone]) {
       t.dispose();
     }
     _map.dispose();
@@ -295,6 +301,15 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
     final pet = lost ? context.appRead.pets.byId(_petId) : null;
     if (lost && pet == null) return toastPP(context, 'Choose which pet is lost');
     if (_area.text.trim().isEmpty) return toastPP(context, lost ? 'Add where you last saw them' : 'Add where you found them');
+    // every report is saved with where it happened, so the phone's location is needed
+    if (!_located) {
+      final here = await locateMe(context);
+      if (!mounted) return;
+      if (here == null) return toastPP(context, 'Turn on location for Petlee in Settings to post. We save where the pet was lost or found.');
+      _located = true;
+      _at ??= here;
+    }
+    if (_phone.text.trim().isNotEmpty && !RegExp(r'^[+0-9 ()-]{6,20}$').hasMatch(_phone.text.trim())) return toastPP(context, 'Please check the phone number');
     if (!await CommunitySafety.check(context, '${_name.text} ${_area.text} ${_desc.text}') || !mounted) return;
     final app = context.appRead;
     final desc = _desc.text.trim().isNotEmpty
@@ -317,7 +332,7 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
       area: _area.text.trim(),
       desc: desc,
       by: app.account.firstName,
-      phone: '',
+      phone: _phone.text.trim(),
       avatar: lost ? pet!.avatar : AvatarSpec.forSpecies(_species).copyWith(acc: 'none', mood: 'calm'),
       petId: pet?.id,
       photo: lost ? null : _photo,
@@ -360,6 +375,7 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
                 if (!mounted) return;
                 if (here == null) return toastPP(context, 'Turn on location for Petlee in Settings');
                 _at = here;
+                _located = true;
                 _map.move(here, 16);
               },
             ),
@@ -466,8 +482,10 @@ class _ReportLostScreenState extends State<ReportLostScreen> {
           label('Description'),
           PPField(controller: _desc, maxLines: 4, hint: 'Colour, collar, where they are now'),
         ],
+        label('Your phone number', 'Optional'),
+        PPField(controller: _phone, icon: PPIcons.phone, keyboardType: TextInputType.phone, hint: 'So people can call you'),
         const SizedBox(height: 12),
-        Text('People reply to you in Petlee messages. Your phone number is never shown.', style: PPText.xs.copyWith(color: c.muted)),
+        Text('Everyone using Petlee can see this post and the spot on the map. Your phone number is shown only if you add it.', style: PPText.xs.copyWith(color: c.muted)),
       ],
     );
   }
@@ -521,6 +539,15 @@ class LostMapScreen extends StatefulWidget {
 class _LostMapScreenState extends State<LostMapScreen> {
   final _map = PetMapController();
   String _filter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    // get the newest reports from everyone when the map opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.appRead.community.refreshLost();
+    });
+  }
 
   @override
   void dispose() {

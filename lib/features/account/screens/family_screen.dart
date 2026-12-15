@@ -91,7 +91,6 @@ class FamilyScreen extends StatelessWidget {
           const SizedBox(height: 10),
           DashedAddButton(label: 'Add a person', onTap: () => _add(context, local)),
           const SizedBox(height: 16),
-          Text('Everything stays on this phone. Nothing is sent to anyone.', style: PPText.xs.copyWith(color: c.muted), textAlign: TextAlign.center),
         ],
       ),
     );
