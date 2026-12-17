@@ -5,12 +5,12 @@ A pet-care app for Android and iOS, built with Flutter. Accounts, pet data and L
 - **Home:** your pet's avatar, wellness score, daily care, streak and diary
 - **Health:** daily check-in (with who logged it), weight, medicines, vaccines, documents and reminders, with phone notifications scheduled on the device
 - **Money:** spending by month and category, budget and emergency fund
-- **Community:** lost & found shared with everyone (each post saves its spot on the map and opens in Google Maps; call the poster, add a sighting, mark reunited), adoption, breeding partners, chat rooms and a QR pet tag
+- **Community:** lost & found shared with everyone (each post saves its spot on the map and opens in Google Maps; an optional photo, otherwise the pet's own avatar from its home page, shown on the map, the list and the post; call the poster, add a sighting, mark reunited), adoption, breeding partners, chat rooms and a QR pet tag
 - **AI (on device):** symptom check, body map, first-aid guides and chat
 
 Health content is first aid first: home care steps and generic medicine names, never doses. Food advice respects the pet's allergies.
 
-Accounts use Supabase Auth (email and password; a forgotten password is reset with a code sent by email). Each account's data is kept on the phone and synced to the `user_stores` table, newest change wins. Every table has Row Level Security, so people can only read and change their own data; Lost & found reports can be read by everyone signed in.
+Accounts use Supabase Auth (email and password; a forgotten password is reset with a code sent by email). Each account's data is kept on the phone and synced to the `user_stores` table, newest change wins. Every table has Row Level Security, so people can only read and change their own data; Lost & found reports, and their photos (private `lost-photos` bucket, each user uploads only into their own folder), can be read by everyone signed in.
 
 Pet avatars (38 cartoon dogs, cats and bunnies) are not inside the app: after install it downloads the list (`avatars` table) and the pictures (public `avatars` storage bucket) once, keeps them on the phone, and checks for new ones each time it starts. The pictures and the list are in `supabase/avatars/`.
 

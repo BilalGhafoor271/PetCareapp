@@ -18,9 +18,9 @@ import '../../core/icons/line_icons.dart';
 /// Pop-up curve for the ask bar and the cards.
 const _kEase = Cubic(0.22, 1, 0.36, 1);
 
-/// Petlee AI tab ("Ask"): the pet's photo on a yolk card with "Start symptom check", four round
-/// shortcuts (Body map, First aid, Emergency), recent checks, ready questions, and an
-/// "Ask about Milo" bar fixed above the tab bar. Everything runs on the phone.
+/// Petlee AI tab ("Ask"): one assistant. A yolk card that opens Ask Petlee (the chat, Claude with
+/// the pet's record), three round shortcuts (Body map, First aid, Emergency), past checks, ready
+/// questions, and an "Ask about Milo" bar fixed above the tab bar. First aid and SOS work offline.
 ///
 /// Each time the tab becomes visible (the shell keeps tabs alive in an IndexedStack) the ask bar
 /// pops up and the cards fade in with a short stagger. No motion with Reduce Motion on.
@@ -109,8 +109,8 @@ class _AiTabState extends State<AiTab> with SingleTickerProviderStateMixin {
         _rise(0, _PetHero(
             pet: pet,
             canSwitch: canSwitch,
-            onStart: () => go(Routes.symptomCheck),
-            onSymptom: (q) => Navigator.pushNamed(context, Routes.symptomCheck, arguments: [q]),
+            onStart: () => go(Routes.chat),
+            onSymptom: (q) => Navigator.pushNamed(context, Routes.chat, arguments: '$name: ${q.toLowerCase()}. What should I do?'),
             onPet: canSwitch ? () => _pickPet(context) : null,
           )),
         const SizedBox(height: 18),
@@ -166,7 +166,7 @@ class _AiTabState extends State<AiTab> with SingleTickerProviderStateMixin {
 }
 
 /// The one yolk moment ("Big question"): a small pet chip, "Is something wrong with Milo?",
-/// three common symptoms to start from, and one ink "Start symptom check" button.
+/// three common signs to ask about, and one ink "Ask Petlee" button.
 /// A soft glow and a large faint paw sit behind it. With more than one pet the chip switches pet.
 class _PetHero extends StatelessWidget {
   const _PetHero({required this.pet, required this.canSwitch, required this.onStart, required this.onSymptom, this.onPet});
@@ -240,7 +240,7 @@ class _PetHero extends StatelessWidget {
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 280),
-              child: Text('Tell me what you see and I’ll tell you how urgent it is', style: PPText.text(14.5, weight: 400, height: 20.3, color: const Color(0xFF4F4634))),
+              child: Text('Tell me what you see, or show me on the body map. I know $name’s health record.', style: PPText.text(14.5, weight: 400, height: 20.3, color: const Color(0xFF4F4634))),
             ),
             const SizedBox(height: 14),
             // start from a common sign
@@ -264,7 +264,7 @@ class _PetHero extends StatelessWidget {
             const SizedBox(height: 16),
             PPTap(
               onTap: onStart,
-              semanticLabel: 'Start symptom check',
+              semanticLabel: 'Ask Petlee',
               child: Container(
                 height: 54,
                 padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
@@ -274,9 +274,9 @@ class _PetHero extends StatelessWidget {
                   boxShadow: [BoxShadow(color: ink.withValues(alpha: .18), blurRadius: 14, offset: const Offset(0, 6))],
                 ),
                 child: Row(children: [
-                  const PPIcon(PPLineIcons.steth, size: 19, color: paper),
+                  const PPIcon(PPLineIcons.ask, size: 19, color: paper),
                   const SizedBox(width: 10),
-                  Expanded(child: Text('Start symptom check', style: PPText.text(15.5, weight: 600, color: paper))),
+                  Expanded(child: Text('Ask Petlee', style: PPText.text(15.5, weight: 600, color: paper))),
                   Container(
                     width: 38,
                     height: 38,

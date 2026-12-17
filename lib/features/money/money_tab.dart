@@ -306,7 +306,7 @@ class _SpendCard extends StatelessWidget {
 
 String _fullMonth(int m) => const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1];
 
-/// "Add spending": a 3-column grid of category tiles (icon in a soft square over the label),
+/// "Add spending": a 3-column grid of category tiles (a bold filled icon over the label),
 /// so every category is visible at once with no side-scrolling.
 class _CategoryChips extends StatelessWidget {
   const _CategoryChips({required this.onPick});
@@ -325,17 +325,11 @@ class _CategoryChips extends StatelessWidget {
             semanticLabel: 'Add ${expCatLabel(k)}',
             child: Container(
               width: w,
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.line2)),
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
+              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.line2)),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: c.soft, borderRadius: BorderRadius.circular(9)),
-                  child: PPIcon(catIcon(k), size: 16, color: c.ink2),
-                ),
-                const SizedBox(height: 6),
+                PPIcon(catSolidIcon(k), size: 30, color: c.ink),
+                const SizedBox(height: 10),
                 Text(expCatLabel(k), maxLines: 1, overflow: TextOverflow.ellipsis, style: PPText.text(12.5, weight: 500, color: c.ink)),
               ]),
             ),

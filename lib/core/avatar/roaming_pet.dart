@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/app_services.dart';
-import '../theme/motion.dart';
 import 'avatar_catalog.dart';
 import 'look_target.dart';
 import 'sticker_rig.dart';
@@ -155,7 +154,7 @@ class _Butterfly {
 enum _Mode { walk, idle, crouch, air, act, held }
 
 /// Little shows it puts on.
-enum _Act { eat, bark, dig, nudge, butterfly, chase, sneeze, nap, shake, hiccup, wobble, pet, happy }
+enum _Act { eat, bark, dig, nudge, butterfly, sneeze, nap, shake, hiccup, wobble, pet, happy }
 
 /// The walking companion (the walking version of an avatar, [PetSticker.rig]), living in the app
 /// like a real pet. It only comes out when it is turned on in Settings > Walking companion, where
@@ -165,16 +164,48 @@ enum _Act { eat, bark, dig, nudge, butterfly, chase, sneeze, nap, shake, hiccup,
 /// If what it stands on scrolls away or the tab changes, it falls onto whatever is below.
 ///
 /// When it stops it plays: chases a ball that rolls and drops off cards, snaps at a butterfly,
-/// digs up a bone, eats from a bowl, chases its tail until it is dizzy, sneezes, naps with a
+/// digs up a bone, eats from a bowl, sneezes, naps with a
 /// snot bubble, shakes itself dry, gets the hiccups, wobbles at a card's edge, and gets the zoomies.
 /// When it eats it lowers its head and neck into the bowl (legs and body stay put), like a real pet. Tap it for a happy jump, hold it to pet it, or drag it to
-/// pick it up and throw it. Hidden with Reduce Motion, while the keyboard is open, and while its
+/// pick it up and throw it. Hidden while the keyboard is open, and while its
 /// pieces are still downloading.
 class RoamingPet extends StatefulWidget {
   const RoamingPet({super.key});
 
   @override
   State<RoamingPet> createState() => _RoamingPetState();
+}
+
+/// While one of these is on screen the roaming pet stays away (e.g. the Ask Petlee chat, where it
+/// would stand on top of the answers).
+class NoRoamingPet extends StatefulWidget {
+  const NoRoamingPet({super.key, required this.child});
+  final Widget child;
+
+  /// How many are on screen now.
+  static final count = ValueNotifier<int>(0);
+
+  @override
+  State<NoRoamingPet> createState() => _NoRoamingPetState();
+}
+
+class _NoRoamingPetState extends State<NoRoamingPet> {
+  @override
+  void initState() {
+    super.initState();
+    // after this frame: changing it during a build would rebuild the pet mid-frame
+    WidgetsBinding.instance.addPostFrameCallback((_) => NoRoamingPet.count.value++);
+  }
+
+  @override
+  void dispose() {
+    final c = NoRoamingPet.count;
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.value = math.max(0, c.value - 1));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateMixin {
@@ -244,6 +275,7 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
     super.initState();
     _ticker.start();
     StickerLibrary.instance.addListener(_avatarsChanged);
+    NoRoamingPet.count.addListener(_avatarsChanged);
   }
 
   // an avatar finished downloading: show the pet
@@ -254,6 +286,7 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
   @override
   void dispose() {
     StickerLibrary.instance.removeListener(_avatarsChanged);
+    NoRoamingPet.count.removeListener(_avatarsChanged);
     _ticker.dispose();
     super.dispose();
   }
@@ -499,7 +532,6 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
         },
       ),
       (.45, () => _startAct(_Act.butterfly, here)),
-      (.45, () => _startAct(_Act.chase, here)),
       (.35, () => _startAct(_Act.sneeze, here)),
       (.25, () => _startAct(_Act.nap, here)),
       (.35, () => _startAct(_Act.shake, here)),
@@ -589,8 +621,6 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
       case _Act.butterfly:
         _fly = _Butterfly(Offset(_x < _screen.width / 2 ? _screen.width + 20 : -20, _y - 140));
         _setMode(_Mode.act, 6.5);
-      case _Act.chase:
-        _setMode(_Mode.act, 3.6);
       case _Act.sneeze:
         _setMode(_Mode.act, 2.3);
       case _Act.nap:
@@ -905,9 +935,6 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
         }
         if (f != null && f.p.dx - _x != 0 && !f.leaving) _dir = (f.p.dx - _x).sign;
         if (_at(2.0) || _at(3.5)) _say(_species == 'cat' ? 'Mrrp!' : 'Snap!');
-      case _Act.chase:
-        if (t < 2.4 && _rand.nextDouble() < dt * 10) _puff(Offset(_x, _y));
-        if (_at(2.4)) _say('So dizzy…');
       case _Act.sneeze:
         if (_at(.1)) _say('Ah… ah…');
         if (_at(1.2)) {
@@ -1203,16 +1230,6 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
                 lean = 0;
               }
             }
-          case _Act.chase: // spins after its tail, then wobbles dizzily
-            if (t < 2.4) {
-              final a = t * 13;
-              lean = math.sin(a) * .12;
-              crouch = 8;
-              sx += math.cos(a) * .12; // turns round and round
-            } else {
-              lean = math.sin(t * 6) * .08;
-              crouch = 6;
-            }
           case _Act.sneeze:
             if (t < 1.2) {
               final a = Curves.easeIn.transform(t / 1.2);
@@ -1343,7 +1360,9 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
     final art = s == null ? null : RigArt.of(s);
     if (s != null && art == null) _loadArt(s);
     final mq = MediaQuery.of(context);
-    final hidden = art == null || mq.viewInsets.bottom > 0 || PPMotion.reduced(context);
+    // Shown even when the phone asks for less motion (e.g. Android's animation scales set to off):
+    // the companion is off unless the owner turns it on, so turning it on is asking for it.
+    final hidden = art == null || mq.viewInsets.bottom > 0 || NoRoamingPet.count.value > 0;
     if (hidden && _ticker.isActive) _ticker.stop();
     if (!hidden && !_ticker.isActive) {
       _lastTick = Duration.zero;
@@ -1403,7 +1422,7 @@ class _RoamingPetState extends State<RoamingPet> with SingleTickerProviderStateM
 }
 
 /// Draws everything around the pet: its shadow, the bowl, ball, bone and butterfly, dust, crumbs,
-/// dirt, water drops, hearts, Zzz and the snot bubble, dizzy stars, bark lines and speech bubbles.
+/// dirt, water drops, hearts, Zzz and the snot bubble, bark lines and speech bubbles.
 class _FxPainter extends CustomPainter {
   _FxPainter(this.s, {required this.front, this.shadowY = double.infinity, this.shadow = 0, this.petTop = 0});
   final _RoamingPetState s;
@@ -1513,13 +1532,6 @@ class _FxPainter extends CustomPainter {
             canvas.drawArc(Rect.fromCircle(center: c, radius: r), dir > 0 ? -.6 : math.pi - .6, 1.2, false, p);
           }
         }
-      }
-    }
-    // dizzy stars
-    if (acting && s._act == _Act.chase && t > 2.4) {
-      for (var i = 0; i < 3; i++) {
-        final a = t * 5 + i * 2 * math.pi / 3;
-        canvas.drawPath(_star(Offset(x + math.cos(a) * 22, headY - 4 + math.sin(a) * 6), 5), Paint()..color = const Color(0xFFF5C443));
       }
     }
     // nap: Zzz and a snot bubble that grows and shrinks

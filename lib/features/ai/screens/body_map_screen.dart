@@ -6,9 +6,9 @@ import '../../../core/avatar/sample_photos.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
-import '../../../engine/symptom_engine.dart';
-import '../ai_brain.dart';
 import '../widgets/ai_widgets.dart';
+import '../widgets/body_map_pet.dart';
+import '../../../core/avatar/avatar_catalog.dart';
 
 /// Body-map spots: (key, label, x, y) in the side-view dog's 300×200 grid (design `bodyDog`).
 const kBodySpots = [
@@ -24,7 +24,7 @@ const kBodySpots = [
   ('hind', 'Back legs', 222.0, 170.0),
 ];
 
-/// Signs per spot, worded so the symptom engine understands them on their own.
+/// Signs per spot (shown when the spot is picked), worded so they make sense on their own.
 const kBodySigns = {
   'head': ['Head shaking', 'Head tilt', 'Swollen face', 'Lump on head'],
   'eyes': ['Red or cloudy eyes', 'Eye discharge', 'Squinting', 'Swollen eye'],
@@ -68,9 +68,26 @@ String bodyDogSvg(Set<String> picked) {
       '$spots</svg>';
 }
 
-/// "Where's the problem?" (design 50): tap spots on the pet, say what you see, then see the result.
+/// "Where's the problem?" (design 50): tap spots on the pet, pick what you see there, and ask
+/// Petlee. Opened from the chat (argument 'chat') it goes back with the message for the chat;
+/// opened anywhere else it opens the chat with it.
 class BodyMapScreen extends StatefulWidget {
   const BodyMapScreen({super.key});
+
+  /// The chat message for the picked spots and signs: "Body map: Eyes (Eye discharge, Squinting); Belly. Going on for: Today."
+  static String message(List<String> areas, Set<String> signs, String duration, String note) {
+    String label(String k) => kBodySpots.firstWhere((s) => s.$1 == k).$2;
+    final parts = [
+      for (final a in areas)
+        () {
+          final here = kBodySigns[a]!.where(signs.contains).toList();
+          return here.isEmpty ? '${label(a)} (something looks wrong)' : '${label(a)} (${here.join(', ')})';
+        }(),
+    ];
+    final extra = note.trim();
+    return 'Body map: ${parts.join('; ')}. Going on for: ${duration.toLowerCase()}.${extra.isEmpty ? '' : ' $extra'}';
+  }
+
   @override
   State<BodyMapScreen> createState() => _BodyMapScreenState();
 }
@@ -80,9 +97,18 @@ class _BodyMapScreenState extends State<BodyMapScreen> {
   final Set<String> _signs = {};
   String? _focus;
   String _dur = 'Today';
+  final _note = TextEditingController();
   bool _turned = false;
+  String? _loading; // the avatar whose side-on picture is being read
+  final _noPicture = <String>{}; // avatars whose picture couldn't be had (not tried again here)
 
   String _label(String k) => kBodySpots.firstWhere((s) => s.$1 == k).$2;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
 
   void _tapSpot(String k) {
     setState(() {
@@ -107,36 +133,73 @@ class _BodyMapScreenState extends State<BodyMapScreen> {
     rebuild ? setState(run) : run();
   }
 
-  /// Runs the check right here and opens the result (it is saved to Recent checks there).
+  /// Hands the picked spots and signs to Ask Petlee.
   void _go() {
-    final app = context.appRead;
-    final pet = app.pets.active;
-    if (pet == null) return;
-    final chips = [..._signs, if (_signs.isEmpty) ..._areas.map((a) => '${_label(a)} problem')];
-    final r = AiBrain(SymptomEngine.instance).triage(petInfo(pet), '', chips: chips, duration: _dur, region: regionOf(app));
-    Navigator.pushNamed(context, Routes.triage, arguments: r);
+    final text = BodyMapScreen.message(_areas, _signs, _dur, _note.text);
+    if (ModalRoute.of(context)?.settings.arguments == 'chat') {
+      Navigator.pop(context, text); // back into the open chat
+    } else {
+      Navigator.pushReplacementNamed(context, Routes.chat, arguments: text);
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: StickerLibrary.instance, builder: (context, _) => _page(context));
+
+  Widget _page(BuildContext context) {
     final app = context.app;
     final c = context.pp;
     final pet = app.pets.active;
     final name = pet?.name ?? 'your pet';
     final dog = pet == null || pet.species == 'dog';
+    // the pet itself, side-on (from its avatar's walking companion), when there is one
+    final sticker = pet == null ? null : BodyMapPet.stickerFor(pet);
+    final real = sticker == null ? null : BodyMapPet.cached(sticker);
+    if (sticker != null && real == null && _loading != sticker.id && !_noPicture.contains(sticker.id)) {
+      _loading = sticker.id;
+      BodyMapPet.load(sticker).then((r) {
+        if (!mounted) return;
+        setState(() {
+          _loading = null;
+          if (r == null) _noPicture.add(sticker.id); // offline the first time: the drawing instead
+        });
+      });
+    }
 
     return PPSubPage(
       title: 'Body map',
       subtitle: 'About $name',
       gap: 0,
-      bottom: PPGoButton('See result', onTap: _areas.isEmpty ? null : _go),
+      bottom: PPGoButton('Ask Petlee', onTap: _areas.isEmpty ? null : _go),
       children: [
         Text("Where's the problem?", style: PPText.d2.copyWith(color: c.ink)),
         const SizedBox(height: 6),
-        Text(dog ? 'Tap the spot on $name. You can pick more than one.' : 'Tap where $name has a problem. You can pick more than one.', style: PPText.p.copyWith(color: c.ink2)),
+        Text(dog || real != null ? 'Tap the spot on $name. You can pick more than one.' : 'Tap where $name has a problem. You can pick more than one.', style: PPText.p.copyWith(color: c.ink2)),
         const SizedBox(height: 16),
-        // The drawing is a dog; other pets get the same body areas as buttons with their own picture.
-        if (!dog)
+        if (sticker != null && real == null && _loading == sticker.id)
+          // reading its picture (a moment; longer the very first time, while it downloads)
+          const PPCard(radius: 28, child: SizedBox(height: 220, child: Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3)))))
+        else if (real != null)
+          PPCard(
+            radius: 28,
+            padding: const EdgeInsets.fromLTRB(10, 16, 10, 10),
+            child: Column(children: [
+              LayoutBuilder(builder: (context, box) {
+                final view = BodyMapPetView(
+                  pet: real,
+                  width: box.maxWidth,
+                  picked: _areas.toSet(),
+                  labels: {for (final (k, l, _, _) in kBodySpots) k: l},
+                  onTap: _tapSpot,
+                );
+                return Transform.flip(flipX: _turned, child: view);
+              }),
+              const SizedBox(height: 6),
+              SmallChip('Turn $name', icon: PPIcons.back, onTap: () => setState(() => _turned = !_turned)),
+            ]),
+          )
+        // no side-on picture: the drawing is a dog; other pets get the same body areas as buttons with their own picture.
+        else if (!dog)
           PPCard(
             radius: 28,
             child: Column(children: [
@@ -207,6 +270,10 @@ class _BodyMapScreenState extends State<BodyMapScreen> {
               ),
             ]),
           ),
+        ],
+        if (_areas.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          PPField(controller: _note, hint: 'Anything else? (optional)', maxLines: 2),
         ],
         const SizedBox(height: 12),
       ],

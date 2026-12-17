@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/icons/line_icons.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
+import '../../chat/chat_safety.dart';
 import '../community_store.dart';
 import 'common.dart' show PPLink;
 
@@ -37,10 +40,25 @@ class CommunitySafety {
     return _re.hasMatch(text) || _re.hasMatch(plain);
   }
 
-  /// Before anything is posted or sent: the rules (once) and the rude-word check. False = don't post.
+  /// Set once the rules were accepted on this phone (used only for phone-only accounts).
+  static const _agreedKey = 'pp:rulesAgreed';
+
+  /// Before anything is posted or sent: the rules (once per account, before its first message or
+  /// post after signing up; online accounts keep the answer on the server, so it is not asked
+  /// again after logging in or on another phone) and the rude-word check. False = don't post.
   static Future<bool> check(BuildContext context, String text) async {
-    final store = context.appRead.community;
-    if (!store.rulesOk && !await showRules(context, agree: true)) return false;
+    final app = context.appRead;
+    final store = app.community;
+    final hub = app.chats;
+    final bool agreed;
+    if (hub.online && hub.myUsernameLoaded) {
+      // agreed on this phone before it was saved online: save it now, don't ask again
+      if (!hub.rulesAgreed && store.rulesOk) unawaited(hub.agreeRules());
+      agreed = hub.rulesAgreed || store.rulesOk;
+    } else {
+      agreed = store.rulesOk || (app.prefs.getBool(_agreedKey) ?? false);
+    }
+    if (!agreed && !await showRules(context, agree: true)) return false;
     if (!context.mounted) return false;
     if (isOffensive(text)) {
       toastPP(context, 'Please remove the rude words first. Petlee is a kind place.');
@@ -89,7 +107,12 @@ class CommunitySafety {
         ]);
       },
     );
-    if (ok == true && agree && context.mounted) context.appRead.community.acceptRules();
+    if (ok == true && agree && context.mounted) {
+      final app = context.appRead;
+      if (app.chats.online) unawaited(app.chats.agreeRules());
+      context.appRead.community.acceptRules();
+      await context.appRead.prefs.setBool(_agreedKey, true);
+    }
     return ok == true;
   }
 
@@ -139,13 +162,17 @@ class CommunitySafety {
           listenable: ctx.appRead.community,
           builder: (ctx, _) {
             final store = ctx.appRead.community;
-            if (store.blocked.isEmpty) return const PPEmpty('You haven\'t blocked anyone.');
-            return PPGroup(inset: 14, children: [
+            final online = ctx.appRead.chats.online;
+            if (store.blocked.isEmpty) return online ? const BlockedPeopleList(emptyText: 'You haven\'t blocked anyone.') : const PPEmpty('You haven\'t blocked anyone.');
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (online) ...[const BlockedPeopleList(), const SizedBox(height: 10)],
+              PPGroup(inset: 14, children: [
               for (final e in store.blocked.entries)
                 PPListRow(
                   title: e.value,
                   trailing: PPButton('Unblock', kind: PPButtonKind.outline, height: 36, expand: false, onTap: () => store.unblock(e.key)),
                 ),
+              ]),
             ]);
           },
         ),
@@ -156,6 +183,7 @@ class CommunitySafety {
 /// block the person too. [by] is who posted it (to offer blocking).
 Future<void> showReportSheet(BuildContext context, {required String kind, required String ref, String? by}) async {
   final store = context.appRead.community;
+  final hub = context.appRead.chats;
   if (store.reported(kind, ref)) {
     toastPP(context, 'You already reported this');
     return;
@@ -189,6 +217,11 @@ Future<void> showReportSheet(BuildContext context, {required String kind, requir
   );
   if (sent == true && why != null) {
     store.report(kind: kind, ref: ref, why: why!, note: note.text);
+    // online accounts: the Petlee team gets it too
+    if (hub.online) {
+      const kinds = {'breed': 'breed', 'lost': 'lost', 'adopt': 'adopt'};
+      hub.report(kind: kinds[kind] ?? 'other', ref: ref, reason: why!, note: note.text, snapshot: by ?? '').catchError((_) {});
+    }
     if (alsoBlock && by != null) store.block(by);
     if (context.mounted) toastPP(context, alsoBlock ? 'Reported and blocked $first' : 'Reported. It\'s hidden for you now');
     if (CommunitySafety.supportEmail.isNotEmpty) {

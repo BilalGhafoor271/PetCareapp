@@ -14,7 +14,6 @@ import 'package:pawpilot/core/theme/colors.dart';
 import 'package:pawpilot/core/theme/theme.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/ai/ai_routes.dart';
 import 'package:pawpilot/features/ai/ai_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,8 +30,7 @@ void main() {
       final l = FontLoader(family)..addFont(rootBundle.load(file));
       await l.load();
     }
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
     Directory(out).createSync(recursive: true);
   });
 
@@ -107,9 +105,7 @@ void main() {
 
     await shot('45_ai');
     await push('46_aiChat', Routes.chat, 'my dog is vomiting');
-    await push('47_symptom', Routes.symptomCheck, const ['Vomiting']);
     await push('48_triage', Routes.triage, app.ai.history(pet).first.id);
-    await push('49_condition', Routes.condition, 'fleas');
     await push('50_bodymap', Routes.bodyMap);
     await push('52_firstaid', Routes.firstAid);
     await push('53_guide', Routes.guide, 'poison');

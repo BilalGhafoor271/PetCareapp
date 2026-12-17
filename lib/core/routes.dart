@@ -1,6 +1,6 @@
 /// Every screen's route name, so features can open each other without importing each other.
 ///   Navigator.pushNamed(context, Routes.bodyMap);
-///   Navigator.pushNamed(context, Routes.condition, arguments: 'fleas');
+///   Navigator.pushNamed(context, Routes.guide, arguments: 'choke');
 /// Each feature registers its screens in features/<area>/<area>_routes.dart.
 /// Arguments (when noted) are read with `ModalRoute.of(context)!.settings.arguments`.
 class Routes {
@@ -41,24 +41,42 @@ class Routes {
   static const bill = '/money/bill'; // explain a clinic bill (photo, PDF or pasted text)
 
   // ---------------------------------------------------------------- community (features/community)
-  static const room = '/community/room'; // args: String roomId
-  static const newPost = '/community/post'; // args: String roomId
   static const lostDetail = '/community/lost'; // args: String lostId
   static const reportLost = '/community/report-lost'; // args: 'lost' | 'found'
   static const lostMap = '/community/lost-map'; // the big Lost & found map
   static const adoptDetail = '/community/adopt'; // args: String adoptId
   static const breedDetail = '/community/breed'; // args: String breedListingId
   static const messages = '/messages';
-  static const thread = '/messages/thread'; // args: String threadId
+  static const thread = '/messages/thread'; // a local adoption chat, args: String threadId
   static const tag = '/tag'; // lost-pet QR tag, args: String petId
   static const tagFinder = '/tag/finder'; // what a finder sees, args: String petId
+
+  // ---------------------------------------------------------------- admin portal (features/admin), admins only
+  static const admin = '/admin'; // the portal home
+  static const adminPeople = '/admin/people'; // args: String filter ('all', 'reported', 'suspended', 'admins'), optional
+  static const adminPerson = '/admin/person'; // args: String userId
+  static const adminCommunities = '/admin/communities';
+  static const adminCommunity = '/admin/community'; // args: AdminCommunity
+  static const adminPosts = '/admin/posts';
+  static const adminPost = '/admin/post'; // args: (String kind 'lost' | 'breed', String id)
+  static const adminTeam = '/admin/team'; // the admins
+  static const adminActivity = '/admin/activity';
+
+  // ---------------------------------------------------------------- chats (features/chat)
+  static const reviewReports = '/reports-review'; // the Petlee team: reports to decide on
+  static const conversation = '/chat'; // a group or direct chat, args: String chatId
+  static const communityHome = '/communities/home'; // args: String communityId
+  static const communityMembers = '/communities/members'; // args: String communityId
+  static const communityAdd = '/communities/add'; // add people and join requests, args: String communityId
+  static const communitySettings = '/communities/settings'; // args: String communityId
+  static const newCommunity = '/communities/new';
+  static const findCommunities = '/communities/find';
+  static const joinCommunity = '/communities/join'; // args: JoinArgs
 
   // ---------------------------------------------------------------- AI (features/ai)
   static const chat = '/ai/chat'; // args: String? first question
   static const bodyMap = '/ai/bodymap';
-  static const symptomCheck = '/ai/symptoms'; // type / tap symptoms (args: List<String>? preselected chips)
   static const triage = '/ai/triage'; // args: TriageResult or String savedCheckId
-  static const condition = '/ai/condition'; // args: String conditionId
   static const firstAid = '/ai/first-aid';
   static const guide = '/ai/guide'; // args: String guideId
   static const sos = '/ai/sos';

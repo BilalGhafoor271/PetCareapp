@@ -5,18 +5,9 @@ import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/content.dart';
-import '../../../data/pets_store.dart';
-import '../ai_brain.dart';
 import '../ai_store.dart';
 
 /// Helpers shared by the AI screens.
-AiPetInfo petInfo(Pet p) => AiPetInfo(name: p.name, species: p.species, ageYears: p.ageYears, weightKg: p.weightKg, allergies: p.allergies, male: p.sex != 'f', breed: p.breed);
-
-AiRegion regionOf(AppServices app) {
-  final r = app.region;
-  return AiRegion(code: r.code, factor: r.factor, step: r.step);
-}
-
 /// "Treat at home", "Watch closely", "Urgent", "Emergency" (content URGENCY labels).
 String urgencyLabel(String u) => ((AppContent.instance.raw['URGENCY'] as Map?)?[u] as Map?)?['label'] as String? ?? u;
 String urgencyAction(String u) => ((AppContent.instance.raw['URGENCY'] as Map?)?[u] as Map?)?['action'] as String? ?? '';

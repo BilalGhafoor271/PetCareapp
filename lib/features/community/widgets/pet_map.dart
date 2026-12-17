@@ -10,6 +10,7 @@ import '../../../data/app_services.dart';
 import '../../../services/walk_watch.dart';
 import '../community_store.dart';
 import 'common.dart';
+import '../lost_pictures.dart';
 
 /// A pet on the map: round photo ringed red (lost) or green (found).
 class MapPin {
@@ -144,7 +145,7 @@ class _PetMapState extends State<PetMap> {
                       border: Border.all(color: p.pet.isLost ? c.clay : c.moss, width: 3),
                       boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 14, spreadRadius: -6, offset: Offset(0, 6))],
                     ),
-                    child: PetShot(name: p.pet.name, species: p.pet.species, spec: p.pet.avatar, photo: p.pet.photo, size: p.size - 6),
+                    child: LostPic(p.pet, size: p.size - 6),
                   ),
                 ),
               ),

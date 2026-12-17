@@ -10,7 +10,7 @@ import 'tappable.dart';
 /// Labelled text field (design v2 `.field`): 54 high, radius 14, surface with a hairline.
 /// When focused the border turns ink with a soft yolk ring. Optional unit suffix ("kg").
 class PPField extends StatefulWidget {
-  const PPField({super.key, this.label, this.controller, this.hint, this.suffix, this.keyboardType, this.onChanged, this.helper, this.maxLines = 1, this.autofocus = false, this.inputFormatters, this.textInputAction, this.onSubmitted, this.obscure = false, this.trailing, this.autofillHints, this.error = false, this.optional, this.icon});
+  const PPField({super.key, this.label, this.controller, this.hint, this.suffix, this.keyboardType, this.onChanged, this.helper, this.maxLines = 1, this.autofocus = false, this.inputFormatters, this.textInputAction, this.onSubmitted, this.obscure = false, this.trailing, this.autofillHints, this.error = false, this.optional, this.icon, this.password = false});
   final String? label;
   final TextEditingController? controller;
   final String? hint;
@@ -29,6 +29,9 @@ class PPField extends StatefulWidget {
   final bool error; // red helper text and border
   final String? optional; // small grey note on the right of the label ("Optional")
   final String? icon; // leading icon
+  // a password box: the keyboard never autocorrects or suggests words in it, even while the
+  // password is shown (otherwise a shown password can be quietly "corrected" while typing)
+  final bool password;
 
   @override
   State<PPField> createState() => _PPFieldState();
@@ -81,14 +84,16 @@ class _PPFieldState extends State<PPField> {
           focusNode: _focus,
           controller: w.controller,
           onChanged: w.onChanged,
-          keyboardType: w.keyboardType,
+          keyboardType: w.password && !w.obscure ? TextInputType.visiblePassword : w.keyboardType,
           maxLines: w.maxLines,
           minLines: w.maxLines > 1 ? (w.maxLines < 3 ? w.maxLines : 3) : 1,
           autofocus: w.autofocus,
           obscureText: w.obscure,
           autofillHints: w.autofillHints,
-          autocorrect: !w.obscure,
-          enableSuggestions: !w.obscure,
+          // emails, usernames and passwords must reach the server exactly as typed
+          autocorrect: !(w.obscure || w.password || w.keyboardType == TextInputType.emailAddress),
+          enableSuggestions: !(w.obscure || w.password || w.keyboardType == TextInputType.emailAddress),
+          textCapitalization: TextCapitalization.none,
           inputFormatters: w.inputFormatters,
           textInputAction: w.textInputAction,
           onSubmitted: w.onSubmitted,

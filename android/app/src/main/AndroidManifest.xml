@@ -35,6 +35,15 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Community invite links: petlee://join/<token> (app_links hands them to the app) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="petlee" android:host="join"/>
+            </intent-filter>
+            <!-- The app opens links itself (app_links), so Flutter must not push them as routes -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
         <!-- Pet photo cut-out: Google Play services fetches the on-device model when Petlee is installed -->
         <!-- Don't delete the meta-data below.

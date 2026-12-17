@@ -4,7 +4,6 @@ import 'package:pawpilot/app.dart';
 import 'package:pawpilot/core/routes.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/shell/main_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,8 +14,7 @@ void main() {
   late AppServices app;
 
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   Future<void> boot(WidgetTester t, {bool dark = false}) async {
@@ -32,7 +30,7 @@ void main() {
   }
 
   Map<String, Object?> routeArgs() {
-    final pet = app.pets.active!.id;
+    final pet = app.pets.active?.id ?? 'no-pet';
     T? first<T>(T Function() f) {
       try {
         return f();
@@ -52,8 +50,11 @@ void main() {
       Routes.document: first(() => h.documentsFor(pet).first.id),
       Routes.reminder: first(() => h.upcoming(pet).first.id),
       Routes.expense: first(() => m.expenses.first.id),
-      Routes.room: first(() => c.rooms.first.id),
-      Routes.newPost: first(() => c.rooms.first.id),
+      Routes.conversation: 'chat-id',
+      Routes.communityHome: 'community-id',
+      Routes.communityMembers: 'community-id',
+      Routes.communityAdd: 'community-id',
+      Routes.communitySettings: 'community-id',
       Routes.lostDetail: first(() => c.openLost().first.id),
       Routes.reportLost: 'lost',
       Routes.adoptDetail: first(() => c.adopt.first.id),
@@ -64,7 +65,6 @@ void main() {
       Routes.tag: pet,
       Routes.tagFinder: pet,
       Routes.triage: first(() => app.ai.history(pet).first.id),
-      Routes.condition: 'fleas',
       Routes.guide: first(() => app.content.guides.first['id']),
       Routes.chat: 'my dog is vomiting',
     };
@@ -146,6 +146,53 @@ void main() {
     final p = await visitAll(t);
     await t.pump(const Duration(seconds: 30));
     expect(p, isEmpty, reason: p.join('\n'));
+  });
+
+  testWidgets('an admin without a pet: every tab and screen renders', (t) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    SharedPreferences.setMockInitialValues({});
+    app = AppServices();
+    await app.init();
+    await app.startDemo();
+    for (final p in [...app.pets.pets]) {
+      app.pets.remove(p.id);
+    }
+    app.chats.isAdmin = true;
+    await t.pumpWidget(PetleeApp(services: app));
+    await t.pump(const Duration(seconds: 2));
+    expect(find.text('Skip for now'), findsOneWidget, reason: 'admins may skip adding a pet');
+    await t.tap(find.text('Skip for now'));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(MainShell), findsOneWidget);
+    // Settings (and Log out) can be reached without a pet
+    expect(find.bySemanticsLabel('Settings'), findsWidgets);
+    await t.tap(find.text('Settings').last);
+    await t.pump(const Duration(seconds: 1));
+    await t.scrollUntilVisible(find.text('Log out'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Log out'), findsOneWidget, reason: 'an admin without a pet can log out');
+    Navigator.of(t.element(find.text('Log out'))).pop();
+    await t.pump(const Duration(seconds: 1));
+    final p = await visitAll(t);
+    await t.pump(const Duration(seconds: 30));
+    expect(p, isEmpty, reason: p.join('\n'));
+  });
+
+  testWidgets('people who are not admins must add a pet first', (t) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    SharedPreferences.setMockInitialValues({});
+    app = AppServices();
+    await app.init();
+    await app.startDemo();
+    for (final p in [...app.pets.pets]) {
+      app.pets.remove(p.id);
+    }
+    await t.pumpWidget(PetleeApp(services: app));
+    await t.pump(const Duration(seconds: 2));
+    expect(find.text('Skip for now'), findsNothing);
+    expect(find.byType(MainShell), findsNothing);
+    await t.pump(const Duration(seconds: 30));
   });
 
   testWidgets('login screen renders signed out', (t) async {

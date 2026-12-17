@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import '../../core/avatar/avatar_spec.dart';
 import '../../data/app_services.dart';
 import '../../data/content.dart';
 import '../../data/repo.dart';
+import 'lost_pictures.dart';
 
 // Lost & found is shared with everyone through the online database ([LostRemote]). The rest of the
 // community (rooms, the user's own posts, reports and tag settings) is the user's own data. Sample
@@ -101,6 +103,8 @@ class LostPet {
     List<Reply>? sightings,
     this.looks = '',
     this.photo,
+    this.photoKey,
+    this.avatarId,
     this.since,
     this.lat,
     this.lng,
@@ -124,7 +128,9 @@ class LostPet {
   final bool mine;
   final List<Reply> sightings;
   final String looks; // short description for lists: "ginger cat"
-  final String? photo; // a photo on this phone (own found reports)
+  final String? photo; // the photo on this phone (the user's own reports)
+  String? photoKey; // the photo online, for everyone ('<user id>/<report id>.jpg' in lost-photos)
+  final String? avatarId; // with no photo: the pet's own avatar (lost) or one of its kind (found)
   final int? since; // year the poster joined
   double? lat, lng; // where it was last seen / found
   bool synced; // false: the user's own post is not in the online database yet (made offline)
@@ -138,14 +144,15 @@ class LostPet {
   Map<String, dynamic> toJson() => {
         'id': id, 'kind': kind, 'name': name, 'species': species, 'area': area, 'when': when.toIso8601String(), 'desc': desc, 'distKm': distKm,
         'by': by, 'phone': phone, 'avatar': avatar.toJson(), 'status': status, 'petId': petId, 'mine': mine, 'sightings': sightings.map((s) => s.toJson()).toList(),
-        if (looks.isNotEmpty) 'looks': looks, if (photo != null) 'photo': photo, if (since != null) 'since': since,
+        if (looks.isNotEmpty) 'looks': looks, if (photo != null) 'photo': photo, if (photoKey != null) 'photoKey': photoKey,
+        if (avatarId != null) 'avatarId': avatarId, if (since != null) 'since': since,
         if (lat != null) 'lat': lat, if (lng != null) 'lng': lng, if (!synced) 'synced': false,
       };
   factory LostPet.fromJson(Map<String, dynamic> j) => LostPet(
         id: j['id'], kind: j['kind'] ?? 'lost', name: j['name'] ?? '', species: j['species'] ?? 'dog', area: j['area'] ?? '', when: _d(j['when']), desc: j['desc'] ?? '',
         distKm: (j['distKm'] as num?)?.toDouble() ?? 0.5, by: j['by'] ?? '', phone: j['phone'] ?? '', avatar: _av(j['avatar']), status: j['status'] ?? 'open',
         petId: j['petId'], mine: j['mine'] ?? false, sightings: _maps(j['sightings']).map(Reply.fromJson).toList(),
-        looks: j['looks'] ?? '', photo: j['photo'] as String?, since: j['since'] as int?,
+        looks: j['looks'] ?? '', photo: j['photo'] as String?, photoKey: j['photoKey'] as String?, avatarId: j['avatarId'] as String?, since: j['since'] as int?,
         lat: (j['lat'] as num?)?.toDouble(), lng: (j['lng'] as num?)?.toDouble(), synced: j['synced'] ?? true,
       );
 }
@@ -162,6 +169,18 @@ abstract class LostRemote {
   Future<bool> setLost(String id, Map<String, dynamic> changes);
   Future<bool> removeLost(String id);
   Future<bool> addLostSighting(String reportId, String byName, String text);
+
+  /// Uploads the photo of one of the user's reports; its key, or null when that failed.
+  Future<String?> uploadLostPhoto(String reportId, Uint8List bytes);
+  Future<Uint8List> downloadLostPhoto(String key);
+  Future<bool> removeLostPhoto(String key);
+
+  /// Everyone's breeding listings (table `breed_listings`).
+  Future<List<Map<String, dynamic>>> fetchBreeding();
+
+  /// Adds or changes one of the user's listings (one per pet).
+  Future<bool> putBreeding(Map<String, dynamic> row);
+  Future<bool> removeBreeding(String petId);
 }
 
 /// A random UUID (v4), so a report has the same id on the phone and online.
@@ -199,9 +218,11 @@ class AdoptListing {
       );
 }
 
-/// A pet listed as a breeding partner. Others' listings are demo data; the user's own are saved on the phone.
+/// A pet listed as a breeding partner. Online accounts share listings with everyone ([LostRemote]);
+/// the demo account has sample neighbours' listings.
 class BreedListing {
-  BreedListing({required this.id, required this.name, required this.species, required this.breed, required this.sex, this.ageYears, this.area = '', this.distKm = 0, required this.by, this.note = '', AvatarSpec? avatar, this.traits = const [], this.petId, this.mine = false})
+  BreedListing({required this.id, required this.name, required this.species, required this.breed, required this.sex, this.ageYears, this.area = '', this.distKm = 0, required this.by, this.note = '', AvatarSpec? avatar, this.traits = const [], this.petId, this.mine = false,
+      this.userId, this.avatarId, this.lat, this.lng, this.synced = true})
       : avatar = avatar ?? AvatarSpec.forSpecies(species);
   final String id, name, species, breed, sex, area, by; // sex: 'm' | 'f'
   final double? ageYears;
@@ -211,6 +232,18 @@ class BreedListing {
   final AvatarSpec avatar;
   final String? petId; // the user's own pet
   final bool mine;
+
+  /// The owner's account (online listings): "Message" opens a direct chat with them.
+  final String? userId;
+
+  /// The pet's avatar from its home page (a sticker id), shown instead of the drawing.
+  final String? avatarId;
+
+  /// Roughly where (2 decimals, about 1 km), for the distance.
+  final double? lat, lng;
+
+  /// False while the user's own listing is waiting to be sent online.
+  bool synced;
 
   String get sexLabel => sex == 'f' ? 'Female' : 'Male';
   String get ageLabel {
@@ -222,11 +255,13 @@ class BreedListing {
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'species': species, 'breed': breed, 'sex': sex, 'ageYears': ageYears, 'area': area, 'distKm': distKm, 'by': by, 'note': note,
         'avatar': avatar.toJson(), 'traits': traits, 'petId': petId, 'mine': mine,
+        if (userId != null) 'userId': userId, if (avatarId != null) 'avatarId': avatarId, if (lat != null) 'lat': lat, if (lng != null) 'lng': lng, if (!synced) 'synced': false,
       };
   factory BreedListing.fromJson(Map<String, dynamic> j) => BreedListing(
         id: j['id'], name: j['name'] ?? '', species: j['species'] ?? 'dog', breed: j['breed'] ?? '', sex: j['sex'] ?? 'm', ageYears: (j['ageYears'] as num?)?.toDouble(),
         area: j['area'] ?? '', distKm: (j['distKm'] as num?)?.toDouble() ?? 0, by: j['by'] ?? '', note: j['note'] ?? '', avatar: _av(j['avatar']),
         traits: ((j['traits'] as List?) ?? const []).cast<String>(), petId: j['petId'], mine: j['mine'] ?? false,
+        userId: j['userId'], avatarId: j['avatarId'], lat: (j['lat'] as num?)?.toDouble(), lng: (j['lng'] as num?)?.toDouble(), synced: j['synced'] ?? true,
       );
 }
 
@@ -344,8 +379,24 @@ class CommunityStore extends Repo {
   static Map<String, dynamic> _row(LostPet l) => {
         'id': l.id, 'kind': l.kind, 'name': l.name, 'species': l.species, 'looks': l.looks, 'area': l.area, 'description': l.desc,
         'phone': l.phone, 'poster_name': l.by, 'avatar': l.avatar.toJson(), 'pet_id': l.petId, 'lat': l.lat, 'lng': l.lng, 'status': l.status,
-        'created_at': l.when.toUtc().toIso8601String(),
+        'photo': l.photoKey, 'avatar_id': l.avatarId, 'created_at': l.when.toUtc().toIso8601String(),
       };
+
+  /// Sends one of the user's reports: its photo first (when it has one), then the report.
+  Future<bool> _send(LostPet l) async {
+    final rem = remote;
+    if (rem == null) return false;
+    final local = l.photo;
+    if (l.photoKey == null && local != null) {
+      final f = File(local);
+      if (f.existsSync()) {
+        final key = await rem.uploadLostPhoto(l.id, await f.readAsBytes());
+        if (key == null) return false; // try again later, with the photo
+        l.photoKey = key;
+      }
+    }
+    return rem.putLost(_row(l));
+  }
 
   LostPet _fromRow(Map<String, dynamic> r, String? me, LostPet? local) {
     final lat = (r['lat'] as num?)?.toDouble(), lng = (r['lng'] as num?)?.toDouble();
@@ -372,6 +423,8 @@ class CommunityStore extends Repo {
       sightings: sightings,
       looks: r['looks'] as String? ?? '',
       photo: mine ? local?.photo : null,
+      photoKey: r['photo'] as String?,
+      avatarId: r['avatar_id'] as String?,
       lat: lat,
       lng: lng,
     );
@@ -384,7 +437,7 @@ class CommunityStore extends Repo {
     _refreshing = true;
     try {
       for (final l in lost.where((l) => l.mine && !l.synced).toList()) {
-        if (await rem.putLost(_row(l))) l.synced = true;
+        if (await _send(l)) l.synced = true;
       }
       final rows = await rem.fetchLost();
       final me = rem.myId;
@@ -395,6 +448,7 @@ class CommunityStore extends Repo {
       lost
         ..clear()
         ..addAll([...pending, ...fresh]);
+      unawaited(LostPhotoCache.instance.keepOnly({for (final l in lost) ?l.photoKey}));
       // the pet tag's "lost" switch follows the user's open reports
       for (final t in tags.entries) {
         t.value.lost = lost.any((l) => l.mine && l.open && l.isLost && l.petId == t.key);
@@ -517,7 +571,7 @@ class CommunityStore extends Repo {
 
   /// Saves a new report on this phone. A pet that already has an open lost report gets that report back
   /// (no duplicates).
-  LostPet reportLost({required String kind, required String name, required String species, required String area, required String desc, required String by, required String phone, AvatarSpec? avatar, String? petId, String looks = '', String? photo, double? lat, double? lng, double distKm = 0}) {
+  LostPet reportLost({required String kind, required String name, required String species, required String area, required String desc, required String by, required String phone, AvatarSpec? avatar, String? petId, String looks = '', String? photo, String? avatarId, double? lat, double? lng, double distKm = 0}) {
     if (kind == 'lost' && petId != null) {
       final open = lostReportFor(petId);
       if (open != null) return open;
@@ -538,6 +592,7 @@ class CommunityStore extends Repo {
       mine: true,
       looks: looks,
       photo: photo,
+      avatarId: avatarId,
       lat: lat,
       lng: lng,
       synced: remote == null,
@@ -547,7 +602,7 @@ class CommunityStore extends Repo {
     save();
     final rem = remote;
     if (rem != null) {
-      unawaited(rem.putLost(_row(l)).then((ok) {
+      unawaited(_send(l).then((ok) {
         if (ok) {
           l.synced = true;
           save();
@@ -592,7 +647,7 @@ class CommunityStore extends Repo {
     if (l.synced) {
       unawaited(rem.setLost(l.id, change));
     } else {
-      unawaited(rem.putLost(_row(l)).then((ok) {
+      unawaited(_send(l).then((ok) {
         if (ok) {
           l.synced = true;
           save();
@@ -607,7 +662,13 @@ class CommunityStore extends Repo {
     if (l.petId != null) tags[l.petId!]?.lost = false;
     lost.remove(l);
     save();
-    if (l.synced) unawaited(remote?.removeLost(l.id));
+    final rem = remote;
+    if (l.synced && rem != null) {
+      unawaited(rem.removeLost(l.id).then((ok) async {
+        final key = l.photoKey;
+        if (ok && key != null) await rem.removeLostPhoto(key); // its photo goes with it
+      }));
+    }
   }
 
   /// The user's open lost report for one of their pets.
@@ -627,6 +688,10 @@ class CommunityStore extends Repo {
     return null;
   }
 
+  /// Everyone else's listings (not blocked or hidden), newest first: to browse without a pet, and
+  /// below a pet's matches.
+  List<BreedListing> othersListings() => breeding.where((b) => !b.mine && !isBlocked(b.by) && !hidden.contains('breed|${b.id}')).toList();
+
   /// Possible partners for a pet: same species, opposite sex. Same breed first, then nearest.
   List<BreedListing> matchesFor({required String species, required String sex, required String breed, bool sameBreed = false}) {
     String norm(String s) => s.toLowerCase().trim();
@@ -639,12 +704,16 @@ class CommunityStore extends Repo {
     return l;
   }
 
-  BreedListing listForBreeding({required String petId, required String name, required String species, required String breed, required String sex, double? ageYears, required String by, required AvatarSpec avatar, String note = '', List<String> traits = const []}) {
+  BreedListing listForBreeding({required String petId, required String name, required String species, required String breed, required String sex, double? ageYears, required String by, required AvatarSpec avatar, String? avatarId, String note = '', List<String> traits = const []}) {
     final existing = myBreedListing(petId);
     if (existing != null) return existing;
-    final b = BreedListing(id: newId('br'), name: name, species: species, breed: breed, sex: sex, ageYears: ageYears, area: 'Near you', by: by, note: note.trim(), avatar: avatar, traits: traits, petId: petId, mine: true);
+    final (lat, lng) = _roughSpot();
+    final b = BreedListing(
+        id: newUuid(), name: name, species: species, breed: breed, sex: sex, ageYears: ageYears, area: 'Near you', by: by, note: note.trim(), avatar: avatar, traits: traits, petId: petId, mine: true,
+        userId: remote?.myId, avatarId: avatarId, lat: lat, lng: lng, synced: remote == null);
     breeding.insert(0, b);
     save();
+    _sendBreeding(b);
     return b;
   }
 
@@ -653,8 +722,22 @@ class CommunityStore extends Repo {
     if (b == null || !b.mine) return;
     b
       ..note = note.trim()
-      ..traits = traits;
+      ..traits = traits
+      ..synced = remote == null;
     save();
+    _sendBreeding(b);
+  }
+
+  /// Tries again to put the user's own listing online (after no internet).
+  Future<void> resendBreeding(String id) async {
+    final b = breedById(id);
+    if (b == null || !b.mine) return;
+    final rem = remote;
+    if (rem == null || b.petId == null) return;
+    if (await rem.putBreeding(_breedRow(b))) {
+      b.synced = true;
+      save();
+    }
   }
 
   void removeBreeding(String id) {
@@ -662,6 +745,93 @@ class CommunityStore extends Repo {
     if (b == null || !b.mine) return;
     breeding.remove(b);
     save();
+    final pet = b.petId;
+    if (pet != null) unawaited(remote?.removeBreeding(pet));
+  }
+
+  /// The map centre rounded to about 1 km (listings never show an exact home).
+  (double?, double?) _roughSpot() {
+    double? r(double? x) => x == null ? null : (x * 100).roundToDouble() / 100;
+    return (r(mapLat), r(mapLng));
+  }
+
+  Map<String, dynamic> _breedRow(BreedListing b) => {
+        if (RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(b.id)) 'id': b.id,
+        if (remote?.myId != null) 'user_id': remote!.myId,
+        'pet_id': b.petId,
+        'name': b.name.length > 60 ? b.name.substring(0, 60) : b.name,
+        'species': b.species,
+        'breed': b.breed,
+        'sex': b.sex == 'f' ? 'f' : 'm',
+        'age_years': b.ageYears,
+        'note': b.note,
+        'traits': b.traits.take(10).toList(),
+        'avatar_id': b.avatarId,
+        'poster_name': b.by.length > 60 ? b.by.substring(0, 60) : b.by,
+        'lat': b.lat,
+        'lng': b.lng,
+      };
+
+  void _sendBreeding(BreedListing b) {
+    final rem = remote;
+    if (rem == null || b.petId == null) return;
+    unawaited(rem.putBreeding(_breedRow(b)).then((ok) {
+      if (ok && !b.synced) {
+        b.synced = true;
+        save();
+      }
+    }));
+  }
+
+  BreedListing _breedFromRow(Map<String, dynamic> r, String? me) {
+    final lat = (r['lat'] as num?)?.toDouble(), lng = (r['lng'] as num?)?.toDouble();
+    final species = r['species'] as String? ?? 'dog';
+    final near = lat != null && lng != null && mapLat != null && mapLng != null;
+    return BreedListing(
+      id: r['id'] as String,
+      name: r['name'] as String? ?? '',
+      species: species,
+      breed: r['breed'] as String? ?? '',
+      sex: r['sex'] as String? ?? 'm',
+      ageYears: (r['age_years'] as num?)?.toDouble(),
+      area: near ? 'Near you' : 'Petlee',
+      distKm: near ? kmBetween(mapLat!, mapLng!, lat, lng) : 0,
+      by: (r['poster_name'] as String?)?.trim().isNotEmpty == true ? r['poster_name'] as String : 'Petlee user',
+      note: r['note'] as String? ?? '',
+      traits: ((r['traits'] as List?) ?? const []).map((e) => '$e').toList(),
+      petId: r['pet_id'] as String?,
+      mine: me != null && r['user_id'] == me,
+      userId: r['user_id'] as String?,
+      avatarId: r['avatar_id'] as String?,
+      lat: lat,
+      lng: lng,
+    );
+  }
+
+  bool _refreshingBreeding = false;
+
+  /// Loads everyone's listings (and sends the user's own made offline).
+  Future<void> refreshBreeding() async {
+    final rem = remote;
+    if (rem == null || rem.myId == null || _refreshingBreeding) return;
+    _refreshingBreeding = true;
+    try {
+      for (final b in breeding.where((b) => b.mine && !b.synced).toList()) {
+        if (await rem.putBreeding(_breedRow(b))) b.synced = true;
+      }
+      final me = rem.myId;
+      final fresh = [for (final r in await rem.fetchBreeding()) _breedFromRow(r, me)];
+      final online = {for (final b in fresh) if (b.mine) b.petId};
+      final pending = breeding.where((b) => b.mine && !b.synced && !online.contains(b.petId));
+      breeding
+        ..clear()
+        ..addAll([...pending, ...fresh]);
+      save();
+    } catch (e) {
+      debugPrint('Breeding: could not refresh: $e');
+    } finally {
+      _refreshingBreeding = false;
+    }
   }
 
   // ------------------------------------------------------------------ adoption
@@ -847,7 +1017,7 @@ class CommunityStore extends Repo {
         // with the online Lost & found, others' reports are loaded from it, not kept in the user's data
         'lost': lost.where((x) => remote == null || x.mine).map((x) => x.toJson()).toList(),
         'adopt': adopt.map((x) => x.toJson()).toList(),
-        'breeding': breeding.map((x) => x.toJson()).toList(),
+        'breeding': breeding.where((x) => remote == null || x.mine).map((x) => x.toJson()).toList(),
         'threads': threads.map((x) => x.toJson()).toList(),
         'reports': reports.map((x) => x.toJson()).toList(),
         'tags': tags.map((k, v) => MapEntry(k, v.toJson())),

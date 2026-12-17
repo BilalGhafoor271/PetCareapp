@@ -3,19 +3,15 @@ import 'package:flutter/widgets.dart';
 import '../../core/routes.dart';
 import 'screens/body_map_screen.dart';
 import 'screens/chat_screen.dart';
-import 'screens/condition_screen.dart';
 import 'screens/first_aid_screens.dart';
 import 'screens/history_screen.dart';
-import 'screens/symptom_check_screen.dart';
 import 'screens/triage_screen.dart';
 
-/// AI screens by route name (see core/routes.dart). Everything runs offline on the device.
+/// AI screens by route name (see core/routes.dart). Ask Petlee (Claude, online) is the one assistant; the body map feeds it; First aid and SOS work offline.
 final Map<String, WidgetBuilder> aiRoutes = {
   Routes.chat: (_) => const ChatScreen(),
   Routes.bodyMap: (_) => const BodyMapScreen(),
-  Routes.symptomCheck: (_) => const SymptomCheckScreen(),
   Routes.triage: (_) => const TriageScreen(),
-  Routes.condition: (_) => const ConditionScreen(),
   Routes.firstAid: (_) => const FirstAidScreen(),
   Routes.guide: (_) => const GuideScreen(),
   Routes.sos: (_) => const SosScreen(),

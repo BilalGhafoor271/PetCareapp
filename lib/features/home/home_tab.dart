@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/icons/solid_icons.dart';
 import '../../core/avatar/avatar_catalog.dart';
 import '../../core/avatar/pet_avatar.dart';
 import '../../core/avatar/pet_cutout.dart';
@@ -65,12 +66,74 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
 
   void _go(AppTab t) => ShellScope.of(context)?.goTo(t);
 
+  /// Home without a pet (only admins can skip adding one): the way to the admin portal and to
+  /// adding a pet.
+  Widget _noPet(AppServices app, PPColors c) {
+    final hub = app.chats;
+    final hour = DateTime.now().hour;
+    final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
+    final name = app.account.firstName;
+    return PPTabPage(
+      title: 'Home',
+      gap: 12,
+      // no pet switcher here (it is the way to Settings with a pet), so Settings sits up top
+      header: SizedBox(
+        height: 56,
+        child: Row(children: [
+          const Spacer(),
+          PPIconButton(PPLineIcons.bell, label: 'Notifications', square: true, badge: app.community.unreadMessages > 0, onTap: () => Navigator.pushNamed(context, Routes.inbox)),
+          const SizedBox(width: 10),
+          PPIconButton(PPLineIcons.gear, label: 'Settings', square: true, onTap: () => Navigator.pushNamed(context, Routes.settings)),
+        ]),
+      ),
+      children: [
+        const SizedBox(height: 4),
+        Text(name.trim().isEmpty ? greet : '$greet, $name', style: PPText.sm.copyWith(color: c.ink2)),
+        Text('No pet yet', style: PPText.d2.copyWith(color: c.ink)),
+        if (hub.isAdmin)
+          PPCard(
+            onTap: () => Navigator.pushNamed(context, Routes.admin),
+            semanticLabel: 'Open the admin portal',
+            child: Row(children: [
+              PPIconBox(PPIcons.shield, background: c.mossT, color: c.moss, size: 46),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Admin portal', style: PPText.h4.copyWith(color: c.ink)),
+                  Text(hub.openReports == 0 ? 'Reports, people, communities' : '${hub.openReports} report${hub.openReports == 1 ? '' : 's'} to review',
+                      style: PPText.sm.copyWith(color: hub.openReports == 0 ? c.muted : c.clay)),
+                ]),
+              ),
+              PPIcon(PPIcons.chev, size: 18, color: c.muted),
+            ]),
+          ),
+        PPCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Add your pet any time', style: PPText.h4.copyWith(color: c.ink)),
+            const SizedBox(height: 4),
+            Text('Health tracking, reminders and Ask Petlee start once you add a pet.', style: PPText.sm.copyWith(color: c.ink2)),
+            const SizedBox(height: 12),
+            PPButton('Add a pet', icon: PPIcons.plus, onTap: () => Navigator.pushNamed(context, Routes.petBasics)),
+          ]),
+        ),
+        PPGroup(children: [
+          PPListRow(
+            leading: PPIconBox(PPIcons.sliders, background: c.soft, color: c.ink),
+            title: 'Settings',
+            subtitle: 'Profile, notifications, log out',
+            onTap: () => Navigator.pushNamed(context, Routes.settings),
+          ),
+        ]),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final pet = app.pets.active;
-    if (pet == null) return const SizedBox.shrink();
     final c = context.pp;
+    if (pet == null) return _noPet(app, c); // an admin who skipped adding a pet
     final wellness = app.health.wellness(pet.id);
     final hour = DateTime.now().hour;
     final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
@@ -359,15 +422,16 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
     return last[0].toUpperCase() + last.substring(1);
   }
 
-  static String _careIcon(String kind, String fallback) => switch (kind) {
-        'walk' => PPIcons.route,
-        'food' => PPIcons.bowl,
-        'water' => PPIcons.drop,
-        'groom' => PPIcons.brush,
-        'play' => PPIcons.ball,
-        'litter' => PPIcons.poop,
-        'med' => PPIcons.pill,
-        _ => fallback,
+  static String _careIcon(String kind) => switch (kind) {
+        'walk' => PPSolidIcons.paw,
+        'food' => PPSolidIcons.bowl,
+        'water' => PPSolidIcons.drop,
+        'groom' => PPSolidIcons.scissors,
+        'play' => PPSolidIcons.bone,
+        'litter' => PPSolidIcons.litter,
+        'teeth' => PPSolidIcons.tooth,
+        'med' => PPSolidIcons.pill,
+        _ => PPSolidIcons.checkCircle,
       };
 
   Widget _care(AppServices app, Pet pet) {
@@ -394,7 +458,7 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
           Row(children: [
             for (final (i, t) in tasks.indexed) ...[
               if (i > 0) const SizedBox(width: 6),
-              Expanded(child: _careTile(pet, t.id, _short(t.label), _careIcon(t.kind, t.icon), t.done)),
+              Expanded(child: _careTile(pet, t.id, _short(t.label), _careIcon(t.kind), t.done)),
             ],
           ]),
       ]),
@@ -413,8 +477,8 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
         padding: const EdgeInsets.fromLTRB(2, 12, 2, 10),
         decoration: BoxDecoration(color: on ? c.btn : c.soft, borderRadius: BorderRadius.circular(16)),
         child: Column(children: [
-          PPIcon(on ? PPIcons.check : icon, size: 20, color: fg),
-          const SizedBox(height: 6),
+          PPIcon(on ? PPSolidIcons.check : icon, size: 24, color: fg),
+          const SizedBox(height: 7),
           Text(label, style: PPText.text(12.5, weight: 600, color: fg), maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
       ),

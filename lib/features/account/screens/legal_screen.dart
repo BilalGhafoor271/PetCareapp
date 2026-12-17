@@ -9,9 +9,11 @@ class LegalScreen extends StatelessWidget {
 
   static const updated = 'Last updated Nov 30, 2026';
 
-  /// The app is fully on-device, so older lines are rewritten to the design's copy.
+  /// Older lines are rewritten to the current copy.
   static String _localise(String line) {
-    if (line.contains('AI provider') || line.contains('Ollama')) return 'The AI runs on your phone. Your questions and photos are never sent anywhere.';
+    if (line.contains('AI provider') || line.contains('Ollama')) {
+      return "Ask Petlee and symptom checks send your question and your pet's record (profile, health logs, check-ins, past checks) to our AI service, Claude by Anthropic, to answer. Photos are not sent.";
+    }
     if (line.startsWith('We keep your email') && !line.contains('on this phone')) return 'We keep your email, pets, health logs, bills, chats, reminders and settings — on this phone only.';
     if (line.contains('browser') || line == 'Everything is saved only on this phone.') return 'Nothing is sold or shared. There is nothing on a server to sell.';
     return line;

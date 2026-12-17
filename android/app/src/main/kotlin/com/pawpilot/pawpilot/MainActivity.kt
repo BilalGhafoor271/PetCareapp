@@ -262,7 +262,8 @@ object WalkWatch {
             else "Welcome home. Did $pet go for a walk with you? Tap to log it."
         @Suppress("DEPRECATION")
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, "walk") else Notification.Builder(ctx)
-        val n = b.setSmallIcon(ctx.applicationInfo.icon)
+        val n = b.setSmallIcon(R.drawable.ic_stat_petlee)
+            .setColor(0xFFF5C443.toInt())
             .setContentTitle("Back from a walk?")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

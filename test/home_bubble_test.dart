@@ -9,7 +9,6 @@ import 'package:pawpilot/core/avatar/avatar_catalog.dart';
 import 'package:pawpilot/core/avatar/sticker_shape.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/home/home_scene.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,8 +25,7 @@ void main() {
   Future<void> useFolder() async => StickerLibrary.instance.init(await SharedPreferences.getInstance(), folder: folder, list: stickers);
 
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   // the sticker's visible pixels, 128 x 128, true where the pet is

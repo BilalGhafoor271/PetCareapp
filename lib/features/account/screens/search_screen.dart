@@ -9,7 +9,7 @@ import '../../../data/app_services.dart';
 typedef _ScreenLink = (String label, String keywords, String route, String icon);
 
 /// Global search (design 09): pill search field + Cancel, pets, "Jump to", recent searches.
-/// Typing searches pets, screens, first-aid guides and conditions, all on this phone.
+/// Typing searches pets, screens and first-aid guides, all on this phone.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
   @override
@@ -24,7 +24,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// The design's "Jump to" list: (label, subtitle, route, icon).
   static final List<(String, String?, String, String)> _jump = [
-    ('Symptom check', 'Describe what you see', Routes.symptomCheck, PPIcons.pulse),
+    ('Ask Petlee', 'Ask anything about your pet', Routes.chat, PPIcons.ask),
     ("Where's the problem?", 'Tap a spot on the body', Routes.bodyMap, PPIcons.target),
     ('First aid', 'Step-by-step help', Routes.firstAid, PPIcons.aid),
     ('Past checks', null, Routes.aiHistory, PPIcons.history),
@@ -32,12 +32,11 @@ class _SearchScreenState extends State<SearchScreen> {
   ];
 
   static final List<_ScreenLink> _screens = [
-    ('Symptom check', 'sick ill symptoms vomit diarrhea check ai', Routes.symptomCheck, PPIcons.pulse),
     ("Where's the problem?", 'body map pain where hurt', Routes.bodyMap, PPIcons.target),
     ('First aid', 'first aid emergency help', Routes.firstAid, PPIcons.aid),
     ('Emergency (SOS)', 'sos emergency urgent poison helpline', Routes.sos, PPIcons.siren),
     ('Past checks', 'ai history checks', Routes.aiHistory, PPIcons.history),
-    ('Ask Petlee AI', 'chat ask question ai', Routes.chat, PPIcons.ask),
+    ('Ask Petlee AI', 'chat ask question ai sick ill symptoms vomit diarrhea check', Routes.chat, PPIcons.ask),
     ('Reminders', 'reminders due vaccine medicine nail trim', Routes.reminders, PPIcons.bell),
     ('Weight', 'weight scale kg lb', Routes.weight, PPIcons.scale),
     ('Health log', 'log check-in history mood', Routes.healthLog, PPIcons.history),
@@ -160,8 +159,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final pets = has ? app.pets.pets.where((p) => _match('${p.name} ${p.breed} ${p.speciesLabel}')).toList() : app.pets.pets;
     final screens = has ? _screens.where((s) => _match('${s.$1} ${s.$2}')).take(8).toList() : const <_ScreenLink>[];
     final guides = has ? app.content.guides.where((g) => _match('${g['t']} ${g['id']}')).take(6).toList() : const <Map<String, dynamic>>[];
-    final conditions = has ? app.engine.all.where((x) => _match('${x.name} ${x.keywords.join(' ')}')).take(8).toList() : const [];
-    final empty = has && pets.isEmpty && screens.isEmpty && guides.isEmpty && conditions.isEmpty;
+    final empty = has && pets.isEmpty && screens.isEmpty && guides.isEmpty;
     final recent = _recent(app);
 
     return Scaffold(
@@ -222,21 +220,6 @@ class _SearchScreenState extends State<SearchScreen> {
                     subtitle: g['sev'] as String?,
                     chevron: true,
                     onTap: () => _open(Routes.guide, g['id']),
-                  ),
-              ]),
-              _section('Conditions', [
-                for (final x in conditions)
-                  PPListRow(
-                    leading: PPIconBox(PPIcons.heart, background: c.mossT, color: c.moss),
-                    title: x.shortName,
-                    subtitle: switch (x.urgency) {
-                      'emergency' => 'Emergency',
-                      'today' => 'Act today',
-                      'soon' => 'Watch closely',
-                      _ => 'Often fine at home',
-                    },
-                    chevron: true,
-                    onTap: () => _open(Routes.condition, x.id),
                   ),
               ]),
             ],

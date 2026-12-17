@@ -13,7 +13,8 @@ class UpcomingItem {
 extension AccountCross on AppServices {
   List<UpcomingItem> upcomingFor(String petId, {int limit = 3}) => [for (final r in health.upcoming(petId, limit: limit)) UpcomingItem(id: r.id, title: r.title, due: r.due, icon: r.icon)];
 
-  int get unreadMessageCount => community.unreadMessages;
+  /// Unread chat messages (communities, groups, direct) plus local adoption threads.
+  int get unreadMessageCount => chats.unread + community.unreadMessages;
 
   /// Clears everything the on-device AI remembered (checks and chat memory).
   Future<void> clearAiHistory() => ai.wipe();

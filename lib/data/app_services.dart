@@ -10,9 +10,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/avatar/avatar_catalog.dart';
-import '../engine/symptom_engine.dart';
 import '../features/ai/ai_store.dart';
 import '../features/community/community_store.dart';
+import '../features/community/lost_pictures.dart';
+import '../features/chat/chat_hub.dart';
 import '../features/health/health_store.dart';
 import '../features/money/money_store.dart';
 import 'account_store.dart';
@@ -37,6 +38,9 @@ class AppServices {
   final community = CommunityStore();
   final ai = AiStore();
 
+  /// Communities, groups and direct messages (online accounts only).
+  final chats = ChatHub();
+
   /// Order matters for seeding: account and pets first.
   List<Repo> get stores => [account, pets, health, money, community, ai];
 
@@ -47,7 +51,6 @@ class AppServices {
   bool get onboarded => signedIn && pets.hasPets;
   Region get region => AppContent.instance.region(account.region);
   String get currency => region.currency;
-  SymptomEngine get engine => SymptomEngine.instance;
   AppContent get content => AppContent.instance;
 
   static const demoEmail = 'sara@example.com';
@@ -69,9 +72,40 @@ class AppServices {
       await prefs.remove('pp:current');
     }
     await _attachAll();
+    _watchLogin();
     unawaited(cloud?.syncNow());
     _getAvatars();
     _whereAmI();
+  }
+
+  /// The online login can come back after the app started (no internet at launch, a token refreshed
+  /// late): then connect the chats.
+  void _watchLogin() {
+    final c = cloud;
+    if (c == null) return;
+    c.client.auth.onAuthStateChange.listen((_) {
+      if (signedIn && !isDemo && c.user != null && !chats.online) {
+        chats.bind(c.client);
+        unawaited(saveChatProfile());
+      }
+    }, onError: (_) {});
+  }
+
+  /// Chats say "not connected" while the user is signed in on the phone: try to get the online
+  /// login back. Returns whether chats are online now.
+  Future<bool> reconnectChats() async {
+    final c = cloud;
+    if (c == null || !signedIn || isDemo) return false;
+    try {
+      if (c.client.auth.currentSession != null) await c.client.auth.refreshSession().timeout(const Duration(seconds: 15));
+    } catch (e) {
+      debugPrint('Chats: could not refresh the login: $e');
+    }
+    if (c.user == null) return false;
+    chats.bind(c.client);
+    await saveChatProfile();
+    await chats.refresh();
+    return chats.online;
   }
 
   /// Downloads the avatar list and pictures (new ones too, each start). Whenever the list changes,
@@ -93,6 +127,7 @@ class AppServices {
       final here = await WalkWatch.here(always: false);
       if (here != null && signedIn) community.setMapCentre(here.lat, here.lng);
       await community.refreshLost();
+      await community.refreshBreeding();
     }());
   }
 
@@ -104,8 +139,23 @@ class AppServices {
     await _relinkPetPhotos();
     final online = signedIn && !isDemo ? cloud : null;
     community.remote = online;
+    LostPhotoCache.instance.download = online?.downloadLostPhoto;
+    chats.bind(online?.client);
+    saveChatProfile();
     online?.bind(this, prefs, stores, currentAccount);
-    cloud?.onResume = online == null ? null : () => unawaited(community.refreshLost());
+    cloud?.onResume = online == null
+        ? null
+        : () {
+            unawaited(community.refreshLost());
+            unawaited(community.refreshBreeding());
+            unawaited(chats.refresh());
+          };
+  }
+
+  /// The name and avatar other people see in chats: the account's name and the active pet's avatar.
+  Future<void> saveChatProfile() async {
+    if (!chats.online) return;
+    await chats.saveProfile(account.name.trim().isEmpty ? account.firstName : account.name, stickerIdOf(upgradeStickerPath(pets.active?.photoPath)));
   }
 
   /// iOS moves the app's folder on every update or reinstall, so a saved full path to a pet photo
@@ -133,6 +183,15 @@ class AppServices {
   /// True while signing in, until the account's data is on the phone: the app keeps showing the
   /// login screen meanwhile (not "add your first pet" for an account that already has pets).
   final opening = ValueNotifier(false);
+
+  /// Admins may use the app without a pet (to run the admin portal); remembered per account.
+  final petSkipped = ValueNotifier(false);
+  String get _noPetKey => 'pp:$currentAccount:noPet';
+  bool get mayUseWithoutPet => pets.hasPets || (chats.isAdmin && (prefs.getBool(_noPetKey) ?? false));
+  Future<void> skipPet() async {
+    await prefs.setBool(_noPetKey, true);
+    petSkipped.value = !petSkipped.value; // rebuilds the gate
+  }
 
   /// Sign in (email code verified, Apple or Google). Creates the account on first sign-in.
   Future<void> signIn(String email, {String? name}) async {
@@ -256,8 +315,16 @@ class AppServices {
 
   /// Log in with email and password. Returns an error message, or null on success.
   /// Accounts made before passwords existed have no hash yet: the first password used is saved.
-  Future<String?> logIn(String email, String password) async {
+  /// Logs in with the email or the @username (online accounts) and the password.
+  Future<String?> logIn(String login, String password) async {
+    var email = login.trim();
     final c = cloud;
+    if (isUsernameLogin(email)) {
+      if (c == null) return 'Log in with your email on this phone.';
+      final (found, err) = await c.emailForUsername(email, password);
+      if (found == null) return err;
+      email = found;
+    }
     if (c != null) {
       var err = await c.signIn(_norm(email), password);
       // first login of an account made on this phone before accounts went online:
@@ -277,6 +344,12 @@ class AppServices {
     }
     await signIn(email);
     return null;
+  }
+
+  /// "sara.khan" or "@sara.khan" (not an email address).
+  static bool isUsernameLogin(String login) {
+    final t = login.trim();
+    return t.startsWith('@') || !t.contains('@');
   }
 
   bool _localPasswordOk(String email, String password) {
@@ -341,7 +414,7 @@ class AppServices {
 
 /// Makes [AppServices] available to the widget tree and rebuilds dependents when any store changes.
 class AppScope extends InheritedNotifier<Listenable> {
-  AppScope({super.key, required this.services, required super.child}) : super(notifier: Listenable.merge([...services.stores, services.opening]));
+  AppScope({super.key, required this.services, required super.child}) : super(notifier: Listenable.merge([...services.stores, services.opening, services.chats, services.petSkipped]));
   final AppServices services;
 
   static AppServices of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.services;
