@@ -159,5 +159,6 @@ class MoodPicker extends StatelessWidget {
   Widget build(BuildContext context) => _KeyRow(label: 'Mood', options: HealthContent.moods, selected: selected, columns: 2, onPick: onPick);
 }
 
-/// Opens the symptom checker with what the log flagged.
-void openSymptomCheck(BuildContext context, DailyLog log) => Navigator.pushNamed(context, Routes.symptomCheck, arguments: log.symptoms.isEmpty ? null : List<String>.from(log.symptoms));
+/// Opens Ask Petlee with what the log flagged.
+void openSymptomCheck(BuildContext context, DailyLog log) =>
+    Navigator.pushNamed(context, Routes.chat, arguments: log.symptoms.isEmpty ? null : "Today's check-in: ${log.symptoms.join(', ').toLowerCase()}. What should I do?");

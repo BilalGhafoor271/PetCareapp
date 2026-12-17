@@ -182,6 +182,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 18),
         PPField(label: 'Email', controller: _email, keyboardType: TextInputType.emailAddress, hint: 'you@example.com', onChanged: (_) => setState(() => _noCode = false)),
+        EmailTypoHint(_email, onFixed: () => setState(() => _noCode = false)),
         const SizedBox(height: 18),
         if (_noCode) ...[
           PPCard(
@@ -200,6 +201,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             label: 'New password',
             controller: _pass,
             obscure: !_show,
+            password: true,
             hint: 'At least 8 characters',
             trailing: ShowPasswordButton(shown: _show, onTap: () => setState(() => _show = !_show)),
             helper: _error,
@@ -245,6 +247,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           if (_sent) setState(() => _sent = false); // a different email needs a new code
         },
       ),
+      EmailTypoHint(_email, onFixed: () => setState(() => _sent = false)),
       if (_sent) ...[
         const SizedBox(height: 18),
         _CodeField(controller: _code, label: 'Code from the email', hint: '123456'),
@@ -253,6 +256,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           label: 'New password',
           controller: _pass,
           obscure: !_show,
+          password: true,
           hint: 'At least 8 characters',
           trailing: ShowPasswordButton(shown: _show, onTap: () => setState(() => _show = !_show)),
           helper: _error,

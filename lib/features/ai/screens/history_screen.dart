@@ -23,7 +23,7 @@ class AiHistoryScreen extends StatelessWidget {
     return PPSubPage(
       title: 'Past checks',
       subtitle: pet == null ? null : 'About ${pet.name}',
-      bottom: PPButton('New symptom check', icon: PPIcons.plus, onTap: () => Navigator.pushNamed(context, Routes.symptomCheck)),
+      bottom: PPButton('Ask Petlee', icon: PPIcons.plus, onTap: () => Navigator.pushNamed(context, Routes.chat)),
       children: [
         if (list.isEmpty)
           const PPCard(child: PPEmpty('No checks yet. Start a symptom check or ask Petlee AI.'))

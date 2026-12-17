@@ -5,7 +5,6 @@ import 'package:pawpilot/core/theme/theme.dart';
 import 'package:pawpilot/core/widgets/widgets.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/money/money_routes.dart';
 import 'package:pawpilot/features/money/money_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,8 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   Future<void> settle(WidgetTester t, [int n = 10]) async {

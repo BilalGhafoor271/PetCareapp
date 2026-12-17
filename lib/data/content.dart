@@ -5,8 +5,8 @@ import '../engine/no_vet.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 /// Read-only app content migrated from the old web app (assets/data/content.json):
-/// regions, first-aid guides, food checker list, vaccines, reminder explanations, care tasks,
-/// emergency rules, symptom chips and more. Load once at startup with [AppContent.load].
+/// regions, first-aid guides, the never-give list, vaccines, reminder explanations, care tasks,
+/// symptom chips and more. Load once at startup with [AppContent.load].
 class AppContent {
   AppContent._(this.raw);
   final Map<String, dynamic> raw;
@@ -28,9 +28,11 @@ class AppContent {
   List<Map<String, dynamic>> get guides => (raw['GUIDES'] as List).cast<Map<String, dynamic>>().map(cleanGuide).toList();
   Map<String, dynamic>? guide(String id) => guides.where((g) => g['id'] == id).firstOrNull;
 
-  /// Food checker rows: [name, aliases, perSpeciesLevels("ssccss": s=safe c=caution t=toxic), note].
-  List<List<dynamic>> get foods => (raw['FOODS'] as List).cast<List<dynamic>>();
-  List<String> get foodSpecies => (raw['FOOD_SP'] as List).cast<String>();
+  /// Medicines and products never to give: for every pet, plus the ones for [species].
+  List<String> neverGive(String species) {
+    final m = (raw['NEVER_GIVE'] as Map?) ?? const {};
+    return cleanList([...((m['all'] as List?) ?? const []).cast<String>(), ...((m[species] as List?) ?? const []).cast<String>()]);
+  }
 }
 
 class Region {

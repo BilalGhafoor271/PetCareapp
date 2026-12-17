@@ -145,7 +145,7 @@ class SettingsScreen extends StatelessWidget {
     final local = AccountLocal.of(app);
     Widget eyebrow(String t) => Padding(padding: const EdgeInsets.fromLTRB(2, 22, 2, 10), child: Text(t, style: PPText.eyebrow.copyWith(color: c.muted)));
     return ListenableBuilder(
-      listenable: local,
+      listenable: Listenable.merge([local, app.chats]),
       builder: (context, _) {
         final fam = local.family.where((f) => f.status == 'active').map((f) => f.name.split(' ').first).toList();
         final pets = app.pets.pets;
@@ -172,6 +172,20 @@ class SettingsScreen extends StatelessWidget {
                 ]),
               ),
             ),
+            // the Petlee team only: everyone else never sees this row
+            if (app.chats.isAdmin) ...[
+              const SizedBox(height: 10),
+              PPGroup(children: [
+                PPListRow(
+                  leading: PPIconBox(PPIcons.shield, background: c.mossT, color: c.moss),
+                  title: 'Admin portal',
+                  subtitle: 'Reports, people, communities',
+                  chevron: app.chats.openReports == 0,
+                  trailing: app.chats.openReports == 0 ? null : PPBadge('${app.chats.openReports}', background: c.clay, color: Colors.white),
+                  onTap: () => Navigator.pushNamed(context, Routes.admin),
+                ),
+              ]),
+            ],
             eyebrow('YOUR PETS'),
             for (final (i, p) in pets.indexed) ...[
               if (i > 0) const SizedBox(height: 10),

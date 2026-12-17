@@ -13,7 +13,6 @@ import 'package:pawpilot/app.dart';
 import 'package:pawpilot/core/routes.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/shell/main_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -28,8 +27,7 @@ void main() {
       final l = FontLoader(family)..addFont(rootBundle.load(file));
       await l.load();
     }
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
     Directory(out).createSync(recursive: true);
   });
 
@@ -189,7 +187,6 @@ void main() {
     go(AppTab.ai);
     await shot('14_ai');
     await page('15_chat', Routes.chat, 'my dog is vomiting');
-    await page('16_symptoms', Routes.symptomCheck, const ['Vomiting']);
     await page('17_triage', Routes.triage, app.ai.history(pet).first.id, [700]);
     await page('18_bodymap', Routes.bodyMap);
     await page('20_firstaid', Routes.firstAid);

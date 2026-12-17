@@ -4,13 +4,10 @@ import '../../../core/format.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
-import '../../../engine/allergy.dart';
-import '../../../engine/no_vet.dart';
-import '../../../engine/symptom_engine.dart';
-import '../../../engine/triage.dart';
+import '../check_result.dart';
 import '../widgets/ai_widgets.dart';
 
-/// Result of an offline symptom check: first aid and home care.
+/// Result of a symptom check (written by Claude from the pet's record): first aid and home care.
 /// Args: TriageResult (new check, saved to history) or String savedCheckId.
 class TriageScreen extends StatefulWidget {
   const TriageScreen({super.key, this.result});
@@ -47,28 +44,16 @@ class _TriageScreenState extends State<TriageScreen> {
     if (r == null) {
       return const PPSubPage(title: 'Check result', children: [PPCard(child: PPEmpty('This check is no longer saved.'))]);
     }
-    final e = SymptomEngine.instance;
     final app = context.app;
-    final species = r.input.species;
     final name = r.input.petName;
     final emergency = r.urgency == 'emergency';
-    final top = r.conditions.isEmpty ? null : r.conditions.first.condition;
-    final guides = [for (final id in r.guideIds) ?AppGuides.get(e, id)];
+    final guides = [for (final id in r.guideIds) ?app.content.guide(id)];
     final arg = widget.result ?? ModalRoute.of(context)?.settings.arguments;
     final when = (arg is String ? app.ai.check(arg)?.date : null) ?? _now;
-    final he = (app.pets.pets.where((p) => p.name == name).firstOrNull?.sex ?? 'm') == 'f' ? 'she' : 'he';
-
-    // "Do this now": first-aid guide steps when flagged, otherwise the short home steps.
-    // Food advice is made safe for the pet's allergies (e.g. no chicken for a chicken-allergic dog).
-    final allergies = app.pets.pets.where((p) => p.name == name).firstOrNull?.allergies ?? '';
-    final rawNow = emergency && guides.isNotEmpty
-        ? (guides.first['steps'] as List).cast<String>().take(3).toList()
-        : (top?.quickSteps.isNotEmpty == true ? top!.quickSteps : r.homeSteps.take(3).toList());
-    final now = safeLines(rawNow, allergies, name);
-    final homeCare = safeLines(top == null ? r.homeSteps : top.homeCare.where((s) => !rawNow.contains(s)), allergies, name);
-    final otc = (emergency || top == null) ? const <String>[] : top.otc(species);
-    final watch = cleanList(r.goNowIf).map((s) => s.replaceAll(RegExp(r'\bThey\b'), he[0].toUpperCase() + he.substring(1)).replaceAll(RegExp(r'\bthey\b'), he)).take(3).toList();
-    final headline = r.headline.endsWith('.') ? r.headline : '${r.headline}.';
+    // "Do this now": Claude's steps, or the first-aid guide's first steps if it gave none
+    final now = r.now.isNotEmpty || guides.isEmpty ? r.now : (guides.first['steps'] as List).cast<String>().take(3).toList();
+    final watch = r.goNowIf.take(4).toList();
+    final headline = r.headline.endsWith('.') || r.headline.endsWith('!') ? r.headline : '${r.headline}.';
 
     return PPSubPage(
       title: 'Check result',
@@ -89,6 +74,7 @@ class _TriageScreenState extends State<TriageScreen> {
             const SizedBox(height: 20),
             Text(headline, style: PPText.d3.copyWith(color: c.ink)),
             const SizedBox(height: 8),
+            if (r.summary.isNotEmpty) ...[Text(r.summary, style: PPText.sm.copyWith(color: c.ink2)), const SizedBox(height: 6)],
             Text('${urgencyAction(r.urgency)}${r.urgency == 'monitor' && watch.isNotEmpty ? ' below.' : '.'}', style: PPText.sm.copyWith(color: c.ink2)),
           ]),
         ),
@@ -138,35 +124,37 @@ class _TriageScreenState extends State<TriageScreen> {
           ),
         ],
 
-        // possible causes
-        if (r.conditions.isNotEmpty) ...[
+        // possible causes: tap one to ask Petlee about it
+        if (r.causes.isNotEmpty) ...[
           const AiSect('Possible causes'),
           PPGroup(inset: 14, children: [
-            for (var i = 0; i < r.conditions.length; i++)
+            for (var i = 0; i < r.causes.length; i++)
               PPListRow(
-                title: r.conditions[i].condition.shortName,
-                subtitle: '${i == 0 ? 'Most likely' : 'Less likely'} · ${urgencyLabel(r.conditions[i].condition.urgency).toLowerCase()}',
-                trailing: i == 0 ? urgencyBadge(context, r.conditions[i].condition.urgency, text: urgencyShort(r.conditions[i].condition.urgency)) : null,
-                chevron: i > 0,
-                onTap: () => Navigator.pushNamed(context, Routes.condition, arguments: r.conditions[i].id),
+                title: r.causes[i].name,
+                subtitle: [
+                  if (r.causes[i].why.isNotEmpty) r.causes[i].why else (i == 0 ? 'Most likely' : 'Less likely'),
+                  urgencyLabel(r.causes[i].urgency).toLowerCase(),
+                ].join(' · '),
+                trailing: i == 0 ? urgencyBadge(context, r.causes[i].urgency, text: urgencyShort(r.causes[i].urgency)) : null,
+                chevron: true,
+                onTap: () => Navigator.pushNamed(context, Routes.chat, arguments: 'Tell me more about ${r.causes[i].name} for $name. What should I watch for?'),
               ),
           ]),
         ],
 
         // home care, medicines, never give
-        if (!emergency && homeCare.isNotEmpty) ...[const SizedBox(height: 10), CollapsibleList(title: 'Home care', items: homeCare, icon: PPIcons.home2, numbered: true)],
-        if (otc.isNotEmpty) ...[
+        if (!emergency && r.homeCare.isNotEmpty) ...[const SizedBox(height: 10), CollapsibleList(title: 'Home care', items: r.homeCare, icon: PPIcons.home2, numbered: true)],
+        if (r.medicines.isNotEmpty) ...[
           const SizedBox(height: 10),
-          MedicineList(title: 'Medicines you can buy', names: otc, note: e.otcNote.isNotEmpty ? e.otcNote : 'No prescription needed. Ask a pharmacist which product suits $name\'s size.'),
+          MedicineList(
+            title: 'Medicines you can buy',
+            names: r.medicines,
+            note: r.medicineNote.isNotEmpty ? r.medicineNote : "No prescription needed. Follow the pack dose for $name's weight.",
+          ),
         ],
         const SizedBox(height: 10),
-        CollapsibleList(title: 'Never give', items: e.neverGive(species), initial: 2, icon: PPIcons.x, iconColor: c.sos),
+        CollapsibleList(title: 'Never give', items: app.content.neverGive(r.input.species), initial: 2, icon: PPIcons.x, iconColor: c.sos),
       ],
     );
   }
-}
-
-/// Small lookup for first-aid guides (content.json GUIDES via the engine's content).
-class AppGuides {
-  static Map<String, dynamic>? get(SymptomEngine e, String id) => ((e.content['GUIDES'] as List?) ?? const []).cast<Map<String, dynamic>>().where((g) => g['id'] == id).firstOrNull;
 }

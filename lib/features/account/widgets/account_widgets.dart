@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/email_typos.dart';
 import '../../../core/widgets/widgets.dart';
 
 /// Back to the first route. The root is AppGate, which picks Welcome / add a pet / tabs by itself.
@@ -158,5 +159,41 @@ class ShowPasswordButton extends StatelessWidget {
             child: Center(child: Text(shown ? 'Hide' : 'Show', style: PPText.text(13, weight: 600, color: context.pp.muted))),
           ),
         ),
+      );
+}
+
+/// "Did you mean bilal@gmail.com?" under an email box when the address looks mistyped
+/// ([emailTypoFix]); tapping it puts the fixed address in the box.
+class EmailTypoHint extends StatelessWidget {
+  const EmailTypoHint(this.controller, {super.key, this.onFixed});
+  final TextEditingController controller;
+  final VoidCallback? onFixed;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final fix = emailTypoFix(controller.text);
+          if (fix == null) return const SizedBox.shrink();
+          final c = context.pp;
+          return Padding(
+            padding: const EdgeInsets.only(top: 8, left: 4),
+            child: PPTap(
+              onTap: () {
+                controller.value = TextEditingValue(text: fix, selection: TextSelection.collapsed(offset: fix.length));
+                onFixed?.call();
+              },
+              semanticLabel: 'Did you mean $fix? Tap to use it',
+              child: Text.rich(
+                TextSpan(style: PPText.text(13.5, color: c.ink2), children: [
+                  const TextSpan(text: 'Did you mean '),
+                  TextSpan(text: fix, style: TextStyle(fontWeight: FontWeight.w700, color: c.ink)),
+                  const TextSpan(text: '?  '),
+                  TextSpan(text: 'Fix it', style: TextStyle(fontWeight: FontWeight.w700, color: c.moss, decoration: TextDecoration.underline)),
+                ]),
+              ),
+            ),
+          );
+        },
       );
 }

@@ -35,6 +35,9 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
   }
 
   User? get user => _db.auth.currentUser;
+
+  /// The Supabase client, for the chats (see ChatHub).
+  SupabaseClient get client => _db;
   String? get email => user?.email?.trim().toLowerCase();
 
   // ---------------------------------------------------------------- accounts
@@ -85,6 +88,25 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
     // turned on, there is no session until the person clicks the link in the email.
     if (r.session == null) throw const AuthException('Check your email to confirm your account, then log in.');
   });
+
+  static const noUsername = 'No account with this username. Check it, or create an account.';
+
+  /// The email behind a @username, given only with the right password (so a username never
+  /// reveals an email). Returns (email, null) or (null, a message to show).
+  Future<(String?, String?)> emailForUsername(String username, String password) async {
+    try {
+      final r = await _db.rpc('login_email', params: {'p_username': username, 'p_password': password}).timeout(const Duration(seconds: 20));
+      final email = r is Map ? r['email'] : null;
+      if (email is String) return (email, null);
+      return (null, r is Map && r['error'] == 'wrong_password' ? wrongPassword : noUsername);
+    } on PostgrestException catch (e) {
+      debugPrint('Cloud: $e');
+      return (null, e.message.startsWith('Too many') ? e.message : 'Something went wrong. Please try again.');
+    } catch (e) {
+      debugPrint('Cloud: $e');
+      return (null, why(e));
+    }
+  }
 
   /// Logs in. On a failed login it says whether the password was wrong or there is no account
   /// with this email ([wrongPassword], [noAccount]).
@@ -287,6 +309,41 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
   @override
   Future<bool> addLostSighting(String reportId, String byName, String text) =>
       _ok(() => _db.from('lost_found_sightings').insert({'report_id': reportId, 'by_name': byName, 'text': text}));
+
+  @override
+  Future<String?> uploadLostPhoto(String reportId, Uint8List bytes) async {
+    final me = user?.id;
+    if (me == null) return null;
+    final png = bytes.length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50; // otherwise a JPEG from the photo picker
+    final key = '$me/$reportId.${png ? 'png' : 'jpg'}';
+    final ok = await _ok(() => _db.storage
+        .from('lost-photos')
+        .uploadBinary(key, bytes, fileOptions: FileOptions(contentType: png ? 'image/png' : 'image/jpeg', upsert: true))
+        .timeout(const Duration(seconds: 60)));
+    return ok ? key : null;
+  }
+
+  @override
+  Future<Uint8List> downloadLostPhoto(String key) => _db.storage.from('lost-photos').download(key).timeout(const Duration(seconds: 30));
+
+  @override
+  Future<bool> removeLostPhoto(String key) => _ok(() => _db.storage.from('lost-photos').remove([key]));
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchBreeding() async {
+    final rows = await _db.from('breed_listings').select().order('updated_at', ascending: false).limit(300).timeout(const Duration(seconds: 20));
+    return [for (final r in rows) r.cast<String, dynamic>()];
+  }
+
+  @override
+  Future<bool> putBreeding(Map<String, dynamic> row) => _ok(() => _db.from('breed_listings').upsert({...row, 'updated_at': DateTime.now().toUtc().toIso8601String()}, onConflict: 'user_id,pet_id'));
+
+  @override
+  Future<bool> removeBreeding(String petId) async {
+    final me = user?.id;
+    if (me == null) return false;
+    return _ok(() => _db.from('breed_listings').delete().eq('user_id', me).eq('pet_id', petId));
+  }
 
   /// The avatar list (table `avatars`, readable without an account), in display order.
   Future<List<Map<String, dynamic>>> fetchAvatars() async {

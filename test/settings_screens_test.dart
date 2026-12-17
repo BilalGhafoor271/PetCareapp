@@ -10,7 +10,6 @@ import 'package:pawpilot/core/theme/colors.dart';
 import 'package:pawpilot/core/theme/theme.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/account/account_routes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,8 +25,7 @@ void main() {
       final l = FontLoader(family)..addFont(rootBundle.load(file));
       await l.load();
     }
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
     if (out.isNotEmpty) Directory(out).createSync(recursive: true);
   });
 
@@ -108,7 +106,7 @@ void main() {
       }
     }
 
-    await open('09_search', Routes.search, ['Pets, guides, symptoms…', 'Cancel', 'PETS', 'Milo', 'JUMP TO', 'Symptom check', "Where's the problem?", 'Emergency (SOS)', 'RECENT']);
+    await open('09_search', Routes.search, ['Pets, guides, symptoms…', 'Cancel', 'PETS', 'Milo', 'JUMP TO', 'Ask Petlee', "Where's the problem?", 'Emergency (SOS)', 'RECENT']);
     await open('10_inbox', Routes.inbox, ['Notifications', 'new', 'Notification settings']);
     await open('57_family', Routes.family, ['Family and helpers', 'Sara (you)', 'Owner', 'Ali Khan', 'logs this month', 'Add a person']);
     await open('58_notifs', Routes.notifications, ['Choose what Petlee reminds you about.', 'Medicines and vaccines', 'Meals, walks and water', 'Lost pets near you', 'Messages', 'Check-in time', '7:00 PM', 'Quiet hours']);

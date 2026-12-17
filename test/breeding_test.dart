@@ -5,7 +5,6 @@ import 'package:pawpilot/core/theme/colors.dart';
 import 'package:pawpilot/core/theme/theme.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/community/community_routes.dart';
 import 'package:pawpilot/features/community/community_store.dart';
 import 'package:pawpilot/features/community/community_tab.dart';
@@ -16,8 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   Future<AppServices> demo() async {
@@ -56,6 +54,18 @@ void main() {
     expect(s.breedById(other.id), isNotNull);
   });
 
+  test('every other listing can be browsed, not only matches', () async {
+    final app = await demo();
+    final s = app.community;
+    final others = s.othersListings();
+    final matches = s.matchesFor(species: 'dog', sex: 'm', breed: 'Beagle');
+    expect(others.length, greaterThan(matches.length), reason: 'males and cats are listed too');
+    expect(others.any((b) => b.sex == 'm' && b.species == 'dog'), isTrue);
+    expect(others.every((b) => !b.mine), isTrue);
+    s.hidden.add('breed|${others.first.id}');
+    expect(s.othersListings().any((b) => b.id == others.first.id), isFalse, reason: 'hidden ones stay hidden');
+  });
+
   test('neutered or too young pets cannot be listed', () {
     expect(CommunityStore.cannotBreed(name: 'Kongo', neutered: true), contains('neutered'));
     expect(CommunityStore.cannotBreed(name: 'Kongo', neutered: false, ageYears: .5), contains('1 year'));
@@ -79,7 +89,7 @@ void main() {
     }
 
     await settle();
-    await tester.drag(find.text('Rooms'), const Offset(-300, 0)); // the tab chips scroll sideways
+    await tester.drag(find.text('Chats'), const Offset(-300, 0)); // the tab chips scroll sideways
     await settle();
     await tester.tap(find.text('Breeding'));
     await settle();
@@ -92,5 +102,34 @@ void main() {
     expect(find.textContaining('Call'), findsNothing);
     expect(tester.takeException(), isNull);
     expect(Routes.breedDetail, isNotEmpty);
+  });
+
+  testWidgets('your own listing: a full card that says whether it is live', (tester) async {
+    late AppServices app;
+    await tester.runAsync(() async => app = await demo());
+    final pet = app.pets.active!..neutered = false;
+    final l = app.community.listForBreeding(petId: pet.id, name: pet.name, species: pet.species, breed: pet.breed, sex: pet.sex, ageYears: 3, by: 'Me', avatar: pet.avatar, note: 'Friendly and healthy', traits: ['Vaccinated']);
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(AppScope(
+      services: app,
+      child: MaterialApp(theme: buildTheme(PPColors.light), onGenerateRoute: (s) => MaterialPageRoute(settings: s, builder: communityRoutes[s.name]!), home: Scaffold(body: SingleChildScrollView(child: BreedSection(store: app.community)))),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(MyBreedCard), findsOneWidget);
+    expect(find.text('Live for everyone'), findsOneWidget);
+    expect(find.text('"Friendly and healthy"'), findsOneWidget);
+    expect(find.text('Vaccinated'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    l.synced = false; // no internet when it was listed
+    app.community.save();
+    await tester.pumpWidget(AppScope(
+      services: app,
+      child: MaterialApp(theme: buildTheme(PPColors.light), onGenerateRoute: (s) => MaterialPageRoute(settings: s, builder: communityRoutes[s.name]!), home: Scaffold(body: SingleChildScrollView(child: BreedSection(key: UniqueKey(), store: app.community)))),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Not online yet'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

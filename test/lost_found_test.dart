@@ -7,15 +7,13 @@ import 'package:pawpilot/features/community/community_routes.dart';
 import 'package:pawpilot/features/community/screens/tag.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Lost & found: post, no duplicates, edit, reunite, delete. Everything stays on this phone.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   Future<AppServices> demo() async {

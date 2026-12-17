@@ -13,7 +13,6 @@ import 'package:pawpilot/app.dart';
 import 'package:pawpilot/core/routes.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/shell/main_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -30,8 +29,7 @@ void main() {
       final l = FontLoader(family)..addFont(rootBundle.load(file));
       await l.load();
     }
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
     Directory(out).createSync(recursive: true);
   });
 
@@ -177,8 +175,8 @@ void main() {
     await shot('community_adopt', 'Community tab: adopt');
     await tapText('Breeding');
     await shot('community_breeding', 'Community tab: breeding');
-    await push('room', 'Chat room', Routes.room, c.rooms.first.id);
-    await push('new_post', 'New post', Routes.newPost, c.rooms.first.id);
+    await push('new_community', 'New community', Routes.newCommunity);
+    await push('find_communities', 'Find a community', Routes.findCommunities);
     await push('lost_detail', 'Lost pet details', Routes.lostDetail, c.openLost().first.id);
     await push('report_lost', 'Report a lost pet', Routes.reportLost, 'lost');
     await push('report_found', 'Report a found pet', Routes.reportLost, 'found');
@@ -193,9 +191,7 @@ void main() {
     go(AppTab.ai);
     await shot('ai', 'AI tab');
     await push('ai_chat', 'AI chat', Routes.chat, 'my dog is vomiting');
-    await push('symptom_check', 'Symptom check', Routes.symptomCheck, const ['Vomiting']);
     await push('triage_result', 'Symptom check result', Routes.triage, app.ai.history(pet).first.id);
-    await push('condition', 'Condition details', Routes.condition, 'fleas');
     await push('body_map', 'Body map', Routes.bodyMap);
     await push('first_aid', 'First aid', Routes.firstAid);
     await push('first_aid_guide', 'First aid guide', Routes.guide, 'poison');

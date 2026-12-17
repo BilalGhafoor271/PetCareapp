@@ -236,6 +236,21 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
     final petName = _name.text.trim().isEmpty ? 'your pet' : _name.text.trim();
     final owner = app.account.name.trim().isEmpty ? 'you' : app.account.name.trim();
     return [
+      // admins can run the admin portal without a pet
+      if (p == null && _onboarding && app.chats.isAdmin)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: PPNotice(
+            'Admin',
+            kind: PPNoticeKind.moss,
+            icon: PPIcons.shield,
+            child: Row(children: [
+              Expanded(child: Text('You can skip this and add a pet later.', style: PPText.sm.copyWith(color: c.ink))),
+              const SizedBox(width: 8),
+              PPPillButton('Skip for now', onTap: () => app.skipPet()),
+            ]),
+          ),
+        ),
       if (p == null)
         Text("Who's joining?", style: PPText.d3.copyWith(color: c.ink))
       else

@@ -12,7 +12,6 @@ import 'package:pawpilot/app.dart';
 import 'package:pawpilot/core/routes.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/shell/main_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -28,8 +27,7 @@ void main() {
       final l = FontLoader(family)..addFont(rootBundle.load(file));
       await l.load();
     }
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
     Directory(out).createSync(recursive: true);
   });
 
@@ -67,7 +65,6 @@ void main() {
     for (final (name, route, arg) in [
       ('10_bodymap', Routes.bodyMap, null),
       ('11_triage', Routes.triage, app.ai.history(pet).first.id),
-      ('12_condition', Routes.condition, 'fleas'),
       ('13_chat', Routes.chat, null),
       ('14_settings', Routes.settings, null),
       ('15_studio', Routes.studio, pet),

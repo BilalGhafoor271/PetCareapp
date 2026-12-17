@@ -1,16 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/avatar/avatar_catalog.dart';
 import '../../../core/avatar/sample_photos.dart';
 import '../../../core/routes.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/app_services.dart';
 import '../../../data/pets_store.dart';
+import '../../chat/chat_widgets.dart';
 import '../community_store.dart';
 import '../widgets/common.dart';
 import '../../../core/icons/line_icons.dart';
 
 /// Breeding section of the Community tab (design 33): your pet's status, then possible partners nearby
-/// (same species, opposite sex, same breed first). Contact is only through in-app messages.
+/// (same species, opposite sex, same breed first), then every other listing. Without a pet, every
+/// listing. Contact is only through in-app messages.
 class BreedSection extends StatefulWidget {
   const BreedSection({super.key, required this.store});
   final CommunityStore store;
@@ -21,6 +24,15 @@ class BreedSection extends StatefulWidget {
 class _BreedSectionState extends State<BreedSection> {
   String _breed = ''; // '' = all breeds
 
+  @override
+  void initState() {
+    super.initState();
+    // everyone's listings, fresh from online (no-op in the demo account)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.store.refreshBreeding();
+    });
+  }
+
   static String _base(String breed) => breed.replaceAll(RegExp(r'\s+mix$', caseSensitive: false), '').trim();
 
   @override
@@ -28,7 +40,26 @@ class _BreedSectionState extends State<BreedSection> {
     final c = context.pp;
     final store = widget.store;
     final pet = context.app.pets.active;
-    if (pet == null) return const Padding(padding: EdgeInsets.only(top: 12), child: PPEmpty('Add a pet first to find a breeding partner'));
+    if (pet == null) {
+      final everyone = store.othersListings();
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SizedBox(height: 12),
+        CommCard(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.only(top: 1), child: PPIcon(PPLineIcons.info, size: 20, color: c.muted)),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Add a pet to list it and see its best matches first. You can still browse every listing.', style: PPText.text(14, weight: 400, height: 20, color: c.ink2))),
+          ]),
+        ),
+        Sect('Pets listed for breeding'),
+        if (everyone.isEmpty) const PPEmpty('No pets listed yet'),
+        for (var i = 0; i < everyone.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          BreedCard(listing: everyone[i]),
+        ],
+        const SizedBox(height: 18),
+      ]);
+    }
     final mine = store.myBreedListing(pet.id);
     final blocked = CommunityStore.cannotBreed(name: pet.name, neutered: pet.neutered, ageYears: pet.ageYears);
     final all = store.matchesFor(species: pet.species, sex: pet.sex, breed: pet.breed);
@@ -50,6 +81,7 @@ class _BreedSectionState extends State<BreedSection> {
     }
 
     final matches = all.where(fits).toList();
+    final rest = [for (final b in store.othersListings()) if (!matches.contains(b)) b];
     final String title, text;
     if (blocked != null) {
       title = '${pet.name} can\'t be listed';
@@ -66,6 +98,9 @@ class _BreedSectionState extends State<BreedSection> {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 12),
+      if (mine != null && blocked == null)
+        MyBreedCard(listing: mine, pet: pet, partner: partner)
+      else
       CommCard(
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(padding: const EdgeInsets.only(top: 1), child: PPIcon(mine != null ? PPLineIcons.check : PPLineIcons.info, size: 20, color: mine != null ? c.moss : c.muted)),
@@ -91,14 +126,126 @@ class _BreedSectionState extends State<BreedSection> {
         for (final b in chips) CommChip(b, selected: _breed == b, onTap: () => setState(() => _breed = b)),
       ]),
       const SizedBox(height: 12),
-      if (matches.isEmpty) PPEmpty(_breed.isEmpty ? 'No $partner nearby yet' : 'No $_breed $partner nearby yet. Try all breeds'),
+      if (matches.isEmpty)
+        PPEmpty(_breed.isEmpty
+            ? 'No ${pet.speciesLabel.toLowerCase()} $partner listed yet. They show up here as soon as someone lists one.'
+            : 'No $_breed $partner listed yet. Try all breeds.'),
       for (var i = 0; i < matches.length; i++) ...[
         if (i > 0) const SizedBox(height: 10),
         BreedCard(listing: matches[i], sameBreed: pet.breed.isNotEmpty && matches[i].breed.toLowerCase() == pet.breed.toLowerCase()),
       ],
+      // everyone else's listings too, so nothing listed is ever hidden
+      if (rest.isNotEmpty) ...[
+        Sect('Other pets listed'),
+        for (var i = 0; i < rest.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          BreedCard(listing: rest[i]),
+        ],
+      ],
       const SizedBox(height: 18),
     ]);
   }
+}
+
+/// The user's own listing, as other owners see it in their list, and whether it is online.
+class MyBreedCard extends StatefulWidget {
+  const MyBreedCard({super.key, required this.listing, required this.pet, required this.partner});
+  final BreedListing listing;
+  final Pet pet;
+  final String partner; // 'males' | 'females'
+  @override
+  State<MyBreedCard> createState() => _MyBreedCardState();
+}
+
+class _MyBreedCardState extends State<MyBreedCard> {
+  bool _sending = false;
+
+  Future<void> _retry() async {
+    setState(() => _sending = true);
+    await context.appRead.community.resendBreeding(widget.listing.id);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (!widget.listing.synced) toastPP(context, 'Still no connection. It goes live as soon as you are online.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pp;
+    final b = widget.listing;
+    final live = b.synced;
+    final details = [if (b.breed.isNotEmpty) b.breed, b.sexLabel, if (b.ageLabel.isNotEmpty) b.ageLabel].join(' · ');
+    return CommCard(
+      padding: const EdgeInsets.all(14),
+      onTap: () => Navigator.pushNamed(context, Routes.breedDetail, arguments: b.id),
+      semanticLabel: 'Your listing: ${b.name}, $details, ${live ? 'live' : 'not online yet'}',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('YOUR LISTING', maxLines: 1, overflow: TextOverflow.ellipsis, style: PPText.text(11.5, weight: 800, color: c.muted).copyWith(letterSpacing: 0.8))),
+          const SizedBox(width: 8),
+          _status(c, live),
+        ]),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          PetShot(name: b.name, species: b.species, spec: b.avatar, photo: breedPicture(context, b), size: 84, radius: 16, tintColor: widget.pet.photoBg),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(b.name, style: PPText.text(20, weight: 800, color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 2),
+              Text(details, style: commSub(context), maxLines: 1, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 8),
+              Text(
+                live ? 'Owners of ${widget.partner.replaceAll('s', '')} ${widget.pet.speciesLabel.toLowerCase()}s can find ${b.name} and message you.' : 'Saved on this phone. It goes live when you are online.',
+                style: PPText.text(13, height: 18, color: c.ink2),
+              ),
+            ]),
+          ),
+        ]),
+        if (b.note.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text('"${b.note}"', maxLines: 2, overflow: TextOverflow.ellipsis, style: PPText.text(14, height: 20, color: c.ink).copyWith(fontStyle: FontStyle.italic)),
+        ],
+        if (b.traits.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(spacing: 6, runSpacing: 6, children: [for (final t in b.traits) TickTag(t)]),
+        ] else if (b.note.isEmpty) ...[
+          const SizedBox(height: 10),
+          Text('Add a few words and health ticks so owners trust your listing.', style: PPText.text(12.5, color: c.muted)),
+        ],
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(
+            child: PPButton('Edit', kind: PPButtonKind.outline, icon: PPLineIcons.edit, height: 42, radius: 14, onTap: () => listPetForBreeding(context, widget.pet, editing: b)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: live
+                ? PPButton('View', kind: PPButtonKind.secondary, height: 42, radius: 14, onTap: () => Navigator.pushNamed(context, Routes.breedDetail, arguments: b.id))
+                : PPButton(_sending ? 'Sending…' : 'Try again', kind: PPButtonKind.secondary, height: 42, radius: 14, onTap: _sending ? null : _retry),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _status(PPColors c, bool live) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: live ? c.mossT : c.amberT, borderRadius: BorderRadius.circular(999)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 7, height: 7, decoration: BoxDecoration(color: live ? c.moss : c.amber, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Flexible(child: Text(live ? 'Live for everyone' : 'Not online yet', maxLines: 1, overflow: TextOverflow.ellipsis, style: PPText.text(12, weight: 700, color: live ? c.moss : c.amber))),
+        ]),
+      );
+}
+
+/// A listing's picture: the user's own pet's photo, else the avatar saved with the listing (from the
+/// pet's home page), else a drawing.
+String? breedPicture(BuildContext context, BreedListing b) {
+  final own = b.mine ? context.app.pets.byId(b.petId)?.photoPath : null;
+  if (own != null) return upgradeStickerPath(own);
+  final id = b.avatarId;
+  return id != null && stickerById(id) != null ? 'sticker:$id' : null;
 }
 
 /// A possible partner in the list.
@@ -115,7 +262,7 @@ class BreedCard extends StatelessWidget {
       onTap: () => Navigator.pushNamed(context, Routes.breedDetail, arguments: b.id),
       semanticLabel: '${b.name}, ${b.breed}, ${b.sexLabel}',
       child: Row(children: [
-        PetShot(name: b.name, species: b.species, spec: b.avatar, size: 72, radius: 12),
+        PetShot(name: b.name, species: b.species, spec: b.avatar, photo: breedPicture(context, b), size: 72, radius: 12),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -173,7 +320,8 @@ Future<void> listPetForBreeding(BuildContext context, Pet pet, {BreedListing? ed
     store.updateBreeding(editing.id, note: text, traits: ordered);
     toastPP(context, 'Saved');
   } else {
-    store.listForBreeding(petId: pet.id, name: pet.name, species: pet.species, breed: pet.breed, sex: pet.sex, ageYears: pet.ageYears, by: app.account.firstName, avatar: pet.avatar, note: text, traits: ordered);
+    store.listForBreeding(petId: pet.id, name: pet.name, species: pet.species, breed: pet.breed, sex: pet.sex, ageYears: pet.ageYears, by: app.account.firstName, avatar: pet.avatar,
+        avatarId: stickerIdOf(upgradeStickerPath(pet.photoPath)) ?? defaultSticker(pet.species, pet.breed)?.id, note: text, traits: ordered);
     toastPP(context, '${pet.name} is listed');
   }
 }
@@ -198,6 +346,11 @@ class BreedDetailScreen extends StatelessWidget {
       bottom: b.mine
           ? null
           : PPGoButton('Message ${b.by}', onTap: () {
+              final owner = b.userId;
+              if (owner != null && app.chats.online) {
+                openDirectChat(context, context.appRead.chats, owner);
+                return;
+              }
               final t = store.threadFor(type: 'breed', peerId: b.id, peerName: b.by, about: b.name);
               Navigator.pushNamed(context, Routes.thread, arguments: t.id);
             }),
@@ -209,7 +362,7 @@ class BreedDetailScreen extends StatelessWidget {
             PPBadge('Looking for a partner', background: c.surface, color: c.ink2),
             Transform.translate(
               offset: const Offset(0, -6),
-              child: Center(child: PetShot(name: b.name, species: b.species, spec: b.avatar, photo: pet?.photoPath, size: 210, tint: false)),
+              child: Center(child: PetShot(name: b.name, species: b.species, spec: b.avatar, photo: breedPicture(context, b), size: 210, tint: false)),
             ),
             Text(b.name, style: PPText.d2.copyWith(color: c.ink)),
             const SizedBox(height: 4),

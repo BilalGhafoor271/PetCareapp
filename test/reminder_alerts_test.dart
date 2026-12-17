@@ -2,15 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
 import 'package:pawpilot/services/reminder_alerts.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Phone notifications: medicine doses, due reminders and the daily check-in, respecting the switches.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   test('plan has medicines, reminders and check-ins; switches turn them off', () async {

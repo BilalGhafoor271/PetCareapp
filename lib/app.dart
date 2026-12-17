@@ -8,7 +8,11 @@ import 'core/theme/theme.dart';
 import 'data/app_services.dart';
 import 'services/reminder_alerts.dart';
 import 'features/account/account_routes.dart';
+import 'features/account/screens/sign_up_screen.dart';
+import 'features/admin/admin_routes.dart';
 import 'features/ai/ai_routes.dart';
+import 'features/chat/chat_routes.dart';
+import 'features/chat/invite_links.dart';
 import 'features/community/community_routes.dart';
 import 'features/health/health_routes.dart';
 import 'features/money/money_routes.dart';
@@ -25,6 +29,8 @@ class PetleeApp extends StatelessWidget {
     ...healthRoutes,
     ...moneyRoutes,
     ...communityRoutes,
+    ...chatRoutes,
+    ...adminRoutes,
     ...aiRoutes,
   };
 
@@ -37,6 +43,7 @@ class PetleeApp extends StatelessWidget {
         return MaterialApp(
           title: 'Petlee',
           scaffoldMessengerKey: petleeMessenger,
+          navigatorKey: petleeNavigator,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(PPColors.light),
           darkTheme: buildTheme(PPColors.dark),
@@ -72,8 +79,11 @@ class AppGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     if (!app.signedIn || app.opening.value) return accountRoutes[Routes.login]!(context);
-    if (!app.pets.hasPets) return accountRoutes[Routes.petBasics]!(context);
-    return const MainShell();
+    // online accounts need a @username (log in and finding people); older ones choose it now
+    if (app.cloud != null && app.chats.myUsernameLoaded && app.chats.myUsername == null) return const ChooseUsernameScreen();
+    // admins may skip this (see "Skip for now" there) and go straight to the app and the admin portal
+    if (!app.mayUseWithoutPet) return accountRoutes[Routes.petBasics]!(context);
+    return const InviteLinkOpener(child: MainShell());
   }
 }
 

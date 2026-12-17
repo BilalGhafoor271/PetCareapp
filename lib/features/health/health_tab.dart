@@ -166,7 +166,8 @@ class _FeelCard extends StatelessWidget {
   void _checkSymptoms(BuildContext context, DailyLog d) {
     const map = {'Not eating': 'Not eating', 'Vomited': 'Vomiting', 'Diarrhea': 'Diarrhea', 'Low energy': 'Lethargic / weak', 'Drinking more': 'Drinking a lot more', 'Itching': 'Itching / scratching', 'Limping': 'Limping', 'Coughing': 'Coughing', 'Sneezing': 'Sneezing'};
     final chips = [for (final k in _notice) if (_isOn(d, k) && map[k] != null) map[k]!];
-    Navigator.pushNamed(context, Routes.symptomCheck, arguments: chips.isEmpty ? null : chips);
+    final name = context.appRead.pets.active?.name ?? 'My pet';
+    Navigator.pushNamed(context, Routes.chat, arguments: chips.isEmpty ? null : "Today's check-in for $name: ${chips.join(', ').toLowerCase()}. What should I do?");
   }
 
   /// "Logging as": the owner or one of the family helpers (Settings › Family and helpers).

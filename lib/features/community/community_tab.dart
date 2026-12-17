@@ -3,14 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
+import '../chat/screens/chats_screens.dart';
 import 'community_store.dart';
+import 'lost_pictures.dart';
 import 'screens/breeding.dart';
 import 'widgets/common.dart';
 import 'widgets/pet_map.dart';
-import 'widgets/post_card.dart';
 import '../../core/icons/line_icons.dart';
 
-/// Community tab (design 30–33): Rooms · Lost and found · Adopt · Breeding, with a messages button.
+/// Community tab: Chats (communities and groups) · Lost and found · Adopt · Breeding, with a messages button.
 class CommunityTab extends StatefulWidget {
   const CommunityTab({super.key});
   @override
@@ -18,18 +19,17 @@ class CommunityTab extends StatefulWidget {
 }
 
 class _CommunityTabState extends State<CommunityTab> {
-  String _seg = 'rooms';
+  String _seg = 'chats';
 
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
     final store = context.app.community;
-    final unread = store.unreadMessages;
     final body = switch (_seg) {
       'lost' => _LostSection(store: store),
       'adopt' => _AdoptSection(store: store),
       'breed' => BreedSection(store: store),
-      _ => _RoomsSection(store: store),
+      _ => const ChatsSection(),
     };
     return PPTabPage(
       title: 'Community',
@@ -40,102 +40,23 @@ class _CommunityTabState extends State<CommunityTab> {
           height: 48,
           child: Row(children: [
             Expanded(child: Text('Community', style: PPText.display(32, height: 35.2, weight: 600, spacing: -0.64, color: c.ink))),
-            PPIconButton(PPLineIcons.chat, label: unread > 0 ? 'Messages, $unread unread' : 'Messages', badge: unread > 0, square: true, onTap: () => Navigator.pushNamed(context, Routes.messages)),
+            ListenableBuilder(
+              listenable: context.app.chats,
+              builder: (context, _) {
+                final unread = context.app.chats.unreadDirect + store.unreadMessages;
+                return PPIconButton(PPLineIcons.chat, label: unread > 0 ? 'Messages, $unread unread' : 'Messages', badge: unread > 0, square: true, onTap: () => Navigator.pushNamed(context, Routes.messages));
+              },
+            ),
           ]),
         ),
       ),
       children: [
         EdgeScroll(children: [
-          for (final (k, n) in const [('rooms', 'Rooms'), ('lost', 'Lost and found'), ('adopt', 'Adopt'), ('breed', 'Breeding')])
+          for (final (k, n) in const [('chats', 'Chats'), ('lost', 'Lost and found'), ('adopt', 'Adopt'), ('breed', 'Breeding')])
             CommChip(n, selected: _seg == k, onTap: () => setState(() => _seg = k)),
         ]),
         KeyedSubtree(key: ValueKey(_seg), child: PPEnter(child: body)),
       ],
-    );
-  }
-}
-
-// ------------------------------------------------------------------ Rooms (design 30)
-
-class _RoomsSection extends StatelessWidget {
-  const _RoomsSection({required this.store});
-  final CommunityStore store;
-
-  void _browse(BuildContext context) => showPPSheet(
-        context,
-        title: 'All rooms',
-        builder: (ctx) => ListenableBuilder(
-          listenable: ctx.appRead.community,
-          builder: (ctx, _) {
-            final s = ctx.appRead.community;
-            return PPGroup(children: [
-              for (final r in s.rooms)
-                PPListRow(
-                  leading: PetShot(name: r.face, size: 40),
-                  title: r.name,
-                  subtitle: r.members > 0 ? '${thousands(r.members)} members' : r.desc,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.pushNamed(context, Routes.room, arguments: r.id);
-                  },
-                  trailing: CommChip(
-                    r.joined ? 'Joined' : 'Join',
-                    icon: r.joined ? PPLineIcons.check : PPLineIcons.plus,
-                    selected: !r.joined,
-                    height: 36,
-                    onTap: () => s.toggleJoin(r.id),
-                  ),
-                ),
-            ]);
-          },
-        ),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    final joined = store.rooms.where((r) => r.joined).toList();
-    final rooms = joined.isEmpty ? store.rooms : joined;
-    final feed = joined.isEmpty ? store.popular() : store.feed();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Sect(joined.isEmpty ? 'Rooms to join' : 'Your rooms', top: 24, action: 'Browse all', onAction: () => _browse(context)),
-      EdgeScroll(gap: 10, children: [for (final r in rooms) _RoomCard(room: r)]),
-      Sect(joined.isEmpty ? 'Popular today' : 'From your rooms', top: 32),
-      for (var i = 0; i < feed.length; i++) ...[
-        if (i > 0) const SizedBox(height: 10),
-        PostCard(key: ValueKey(feed[i].id), post: feed[i], roomName: store.room(feed[i].roomId)?.name, onOpen: () => Navigator.pushNamed(context, Routes.room, arguments: feed[i].roomId)),
-      ],
-      if (feed.isEmpty) const PPEmpty('No posts yet. Open a room and say hello'),
-    ]);
-  }
-}
-
-class _RoomCard extends StatelessWidget {
-  const _RoomCard({required this.room});
-  final Room room;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    return SizedBox(
-      width: 150,
-      child: CommCard(
-        padding: const EdgeInsets.all(14),
-        onTap: () => Navigator.pushNamed(context, Routes.room, arguments: room.id),
-        semanticLabel: '${room.name}, ${room.members > 0 ? '${thousands(room.members)} members' : room.desc}${room.fresh > 0 ? ', ${room.fresh} new' : ''}',
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          room.face.isEmpty ? PPIconBox(PPLineIcons.users, background: c.soft, color: c.ink2, size: 40, radius: 12, solid: true) : PetShot(name: room.face, size: 40, radius: 12),
-          const SizedBox(height: 10),
-          Text(room.name, style: commName(context), maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(room.members > 0 ? '${thousands(room.members)} members' : room.desc, style: commSub(context), maxLines: 1, overflow: TextOverflow.ellipsis),
-          if (room.fresh > 0) ...[
-            const SizedBox(height: 6),
-            Row(children: [
-              Container(width: 6, height: 6, decoration: const BoxDecoration(color: PPColors.yolk, shape: BoxShape.circle)),
-              const SizedBox(width: 6),
-              Flexible(child: Text('${room.fresh} new', style: PPText.text(12.5, weight: 500, color: c.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
-            ]),
-          ],
-        ]),
-      ),
     );
   }
 }
@@ -150,7 +71,6 @@ class _LostSection extends StatefulWidget {
 }
 
 class _LostSectionState extends State<_LostSection> {
-  String _filter = 'all';
   int _radius = 1; // index into the radius choices
 
   @override
@@ -171,63 +91,31 @@ class _LostSectionState extends State<_LostSection> {
     final maxKm = radii[_radius] * (mi ? 1.609344 : 1);
     final centre = mapCentre(app);
     bool near(LostPet l) => distanceKm(l, centre) <= maxKm + 0.001;
-    final all = widget.store.openLost().where(near).toList()..sort((a, b) => distanceKm(a, centre).compareTo(distanceKm(b, centre)));
-    final list = all.where((l) => _filter == 'all' || l.kind == _filter).toList();
-    final pet = app.pets.active;
+    final list = widget.store.openLost().where(near).toList()..sort((a, b) => distanceKm(a, centre).compareTo(distanceKm(b, centre)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 12),
       _LostMap(items: list, radiusKm: maxKm, chip: 'Within ${radii[_radius].toStringAsFixed(0)} ${mi ? 'mi' : 'km'}', onChip: () => setState(() => _radius = (_radius + 1) % radii.length)),
       const SizedBox(height: 12),
       Row(children: [
-        for (final (k, n) in const [('all', 'All'), ('lost', 'Lost'), ('found', 'Found')]) ...[
-          if (k != 'all') const SizedBox(width: 8),
-          CommChip(n, selected: _filter == k, onTap: () => setState(() => _filter = k)),
-        ],
-        const Spacer(),
-        _SmallButton('Report', icon: PPLineIcons.plus, onTap: () => Navigator.pushNamed(context, Routes.reportLost, arguments: 'lost')),
+        Expanded(child: PPButton('My pet is lost', height: 48, onTap: () => Navigator.pushNamed(context, Routes.reportLost, arguments: 'lost'))),
+        const SizedBox(width: 10),
+        Expanded(child: PPButton('I found a pet', kind: PPButtonKind.outline, height: 48, onTap: () => Navigator.pushNamed(context, Routes.reportLost, arguments: 'found'))),
       ]),
-      const SizedBox(height: 12),
+      Sect('Near you', top: 22, trailing: list.isEmpty ? null : Text('${list.length}', style: PPText.xs.copyWith(color: c.muted))),
       if (list.isEmpty)
         PPCard(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
           child: Column(children: [
             PPIcon(PPLineIcons.paw, size: 28, color: c.muted),
             const SizedBox(height: 10),
-            Text(
-              all.isEmpty ? 'No lost or found pets near you' : (_filter == 'lost' ? 'No lost pets near you' : 'No found pets near you'),
-              style: commName(context),
-              textAlign: TextAlign.center,
-            ),
+            Text('No lost or found pets near you', style: commName(context), textAlign: TextAlign.center),
             const SizedBox(height: 4),
-            Text(
-              'Good news! When someone nearby reports a lost or found pet, it shows here and on the map.',
-              style: commSub(context),
-              textAlign: TextAlign.center,
-            ),
+            Text('Good news! When someone nearby reports a pet, it shows here and on the map.', style: commSub(context), textAlign: TextAlign.center),
           ]),
         ),
       for (var i = 0; i < list.length; i++) ...[
         if (i > 0) const SizedBox(height: 10),
         LostCard(l: list[i]),
-      ],
-      if (pet != null) ...[
-        const SizedBox(height: 12),
-        PPCard(
-          onTap: () => Navigator.pushNamed(context, Routes.tag, arguments: pet.id),
-          semanticLabel: '${pet.name}\'s QR tag',
-          child: Row(children: [
-            PPIcon(PPLineIcons.qr, size: 26, color: c.ink2),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${pet.name}\'s QR tag', style: commName(context)),
-                Text('If ${pet.sex == 'f' ? 'she' : 'he'} gets lost, anyone who scans it can reach you', style: commSub(context)),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            PPIcon(PPLineIcons.chev, size: 16, color: c.muted),
-          ]),
-        ),
       ],
       const SizedBox(height: 18),
     ]);
@@ -241,13 +129,12 @@ class LostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    final own = l.petId == null ? null : context.app.pets.byId(l.petId);
     return CommCard(
       padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
       onTap: () => Navigator.pushNamed(context, Routes.lostDetail, arguments: l.id),
       semanticLabel: '${l.isLost ? 'Lost' : 'Found'}: ${l.title}',
       child: Row(children: [
-        PetShot(name: l.name, species: l.species, spec: l.avatar, photo: l.photo ?? own?.photoPath, size: 64, radius: 12),
+        LostPic(l, size: 64, radius: 12),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -318,18 +205,7 @@ class _LostMap extends StatelessWidget {
           Positioned(
             left: 10,
             top: 10,
-            child: Column(children: [
-              MapButton(icon: PPLineIcons.layers, label: 'Open the big map', onTap: () => Navigator.pushNamed(context, Routes.lostMap)),
-              const SizedBox(height: 8),
-              MapButton(
-                icon: PPLineIcons.pin,
-                label: 'Use my location',
-                onTap: () async {
-                  final at = await locateMe(context);
-                  if (at == null && context.mounted) toastPP(context, 'Turn on location for Petlee in Settings to see pets near you');
-                },
-              ),
-            ]),
+            child: MapButton(icon: PPLineIcons.layers, label: 'Open the big map', onTap: () => Navigator.pushNamed(context, Routes.lostMap)),
           ),
         ]);
       }),
@@ -431,31 +307,6 @@ class _AdoptCard extends StatelessWidget {
           ]),
         ),
       ]),
-    );
-  }
-}
-
-/// Small secondary button at radius 10 ("Report").
-class _SmallButton extends StatelessWidget {
-  const _SmallButton(this.label, {required this.onTap, this.icon});
-  final String label;
-  final VoidCallback onTap;
-  final String? icon;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pp;
-    return PPTap(
-      onTap: onTap,
-      semanticLabel: label,
-      child: Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.line2)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[PPIcon(icon!, size: 16, color: c.ink), const SizedBox(width: 6)],
-          Text(label, style: PPText.text(14.5, weight: 600, color: c.ink)),
-        ]),
-      ),
     );
   }
 }

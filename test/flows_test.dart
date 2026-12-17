@@ -3,15 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pawpilot/app.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Full journeys tapped through the real app, like a new user would.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   Future<void> settle(WidgetTester t, [int n = 12]) async {
@@ -38,15 +36,17 @@ void main() {
     await settle(t);
 
     // 1. Log-in is the first screen
-    expect(find.text('Welcome back.'), findsOneWidget);
-    await tapText(t, 'Create account');
+    expect(find.text('Welcome back!'), findsOneWidget);
+    await tapText(t, 'Create an account');
 
     // 2. Sign up
-    await t.enterText(find.byType(TextField).first, 'Nadia'); // your name (no placeholder)
+    expect(find.text('Join the crew'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Your name'), 'Nadia');
     await t.enterText(find.widgetWithText(TextField, 'you@example.com'), 'nadia@example.com');
-    await t.enterText(find.widgetWithText(TextField, 'At least 8 characters'), 'goodpass1');
-    await t.enterText(find.widgetWithText(TextField, 'Type it again'), 'goodpass1');
-    expect(find.text('Country'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Password (8+ characters)'), 'goodpass1');
+    await t.pump();
+    expect(find.text('Okay password'), findsOneWidget);
+    expect(find.text('Country'), findsOneWidget, reason: 'country is on the sign-up page');
     final create = find.text('Create account').last;
     await t.ensureVisible(create);
     await t.runAsync(() async {
@@ -75,7 +75,7 @@ void main() {
     // 5. Sign out, then "Forgot password?" with the code
     await t.runAsync(() => app.signOut());
     await settle(t, 20);
-    expect(find.text('Welcome back.'), findsOneWidget);
+    expect(find.text('Welcome back!'), findsOneWidget);
     await tapText(t, 'Forgot password?');
     expect(find.text('Forgot password'), findsWidgets);
     await t.enterText(find.widgetWithText(TextField, 'you@example.com'), 'nadia@example.com');
@@ -98,7 +98,7 @@ void main() {
     await t.runAsync(() => app.init());
     await t.pumpWidget(PetleeApp(services: app));
     await settle(t);
-    await t.tap(find.widgetWithText(TextField, 'you@example.com'));
+    await t.tap(find.widgetWithText(TextField, 'Your email or @username'));
     await t.pump();
     expect(FocusManager.instance.primaryFocus, isNot(isA<FocusScopeNode>()), reason: 'a text field has focus');
     await t.tapAt(const Offset(200, 200)); // empty space near the pictures

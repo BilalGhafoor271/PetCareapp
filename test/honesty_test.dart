@@ -5,7 +5,6 @@ import 'package:pawpilot/core/theme/colors.dart';
 import 'package:pawpilot/core/theme/theme.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/features/account/account_local.dart';
 import 'package:pawpilot/features/account/screens/sign_up_screen.dart';
 import 'package:pawpilot/features/ai/ai_routes.dart';
@@ -16,8 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
   });
 
   Future<AppServices> demo() async {

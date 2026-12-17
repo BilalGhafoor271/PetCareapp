@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart' show GlobalKey, ScaffoldMessengerState;
+import 'package:material_ui/material_ui.dart' show Color, GlobalKey, NavigatorState, ScaffoldMessengerState;
 
+import '../core/routes.dart';
 import '../core/widgets/widgets.dart' show snackPP;
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -13,10 +15,19 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../data/app_services.dart';
 import '../data/repo.dart';
+import '../features/chat/chat_hub.dart';
 import 'walk_watch.dart';
 
 /// Lets notification answers show a short message in the app ("Breakfast logged for Milo").
 final petleeMessenger = GlobalKey<ScaffoldMessengerState>();
+
+/// The app's navigator, so a tapped notification can open a screen (a chat).
+final petleeNavigator = GlobalKey<NavigatorState>();
+
+/// Petlee's notification icon: the app's face in one colour (Android draws small icons as a
+/// silhouette, so the full-colour app icon would show as a blank blob), on Petlee yellow.
+const _icon = 'ic_stat_petlee';
+const _yolk = Color(0xFFF5C443);
 
 /// One phone notification to show at [at]. [payload] says what a tap or button does;
 /// [category] picks the buttons ('care': Done).
@@ -179,6 +190,12 @@ class ReminderAlerts {
 
   void _handle(String? payload, {String? action}) {
     if (payload == null || payload.isEmpty) return;
+    if (payload.startsWith('chat|')) {
+      // the app may still be starting when it was opened from the notification
+      final id = payload.substring(5);
+      Future.delayed(const Duration(milliseconds: 700), () => petleeNavigator.currentState?.pushNamed(Routes.conversation, arguments: id));
+      return;
+    }
     final msg = answer(app, payload, action: action);
     if (msg != null) {
       // the app may still be starting when it was opened from the notification
@@ -208,6 +225,7 @@ class ReminderAlerts {
       s.addListener(_changed);
     }
     WalkWatch.onAction = (p) => _handle(p);
+    app.chats.onIncoming = (m) => unawaited(_message(m));
     WalkWatch.listen();
     unawaited(_startup());
     _changed();
@@ -262,7 +280,7 @@ class ReminderAlerts {
     }
     await _plugin.initialize(
       settings: InitializationSettings(
-        android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: const AndroidInitializationSettings('@drawable/$_icon'),
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
           requestBadgePermission: false,
@@ -305,10 +323,71 @@ class ReminderAlerts {
       channelDescription: a.category == 'care' ? 'Meals, walks and water at the times you set' : 'Medicines, care reminders and the daily check-in',
       importance: Importance.high,
       priority: Priority.high,
+      icon: _icon,
+      color: _yolk,
       actions: a.category == 'care' ? const [AndroidNotificationAction('done', 'Done', showsUserInterface: true, cancelNotification: true)] : null,
     ),
     iOS: DarwinNotificationDetails(presentAlert: true, presentBanner: true, presentList: true, presentSound: true, categoryIdentifier: a.category),
   );
+
+  // ---------------------------------------------------------------- chat messages
+
+  /// Whether "Messages" is on in Settings, Reminders and notifications (on unless turned off).
+  bool get _messagesOn {
+    final raw = app.prefs.getString('pp:${app.currentAccount.isEmpty ? 'guest' : app.currentAccount}:notifExtra');
+    if (raw == null) return true;
+    try {
+      return (jsonDecode(raw) as Map)['messages'] as bool? ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// A new message from someone else: "Sara Khan" / "General · DHA Dog Walkers", with the text.
+  /// One notification per chat (the newest message replaces the last). Tapping opens the chat.
+  Future<void> _message(ChatMessage m) async {
+    if (!_messagesOn) return;
+    try {
+      await _init();
+      await _askOnce();
+      final hub = app.chats;
+      if (hub.chat(m.chatId) == null) await hub.refresh();
+      final uid = m.userId;
+      if (uid != null) await hub.ensureProfiles({uid});
+      final chat = hub.chat(m.chatId);
+      final who = hub.profileOf(uid).name.isEmpty ? 'Someone' : hub.profileOf(uid).name;
+      final text = m.body.isNotEmpty ? m.body : (m.photo != null ? '📷 Photo' : 'New message');
+      final String title, body;
+      if (chat == null || chat.isDm) {
+        title = who;
+        body = text;
+      } else {
+        title = chat.isAnnounce ? '${chat.communityName} · Announcements' : '${chat.name} · ${chat.communityName}';
+        body = '$who: $text';
+      }
+      await _plugin.show(
+        id: m.chatId.hashCode & 0x3fffffff,
+        title: title,
+        body: body,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'messages',
+            'Messages',
+            channelDescription: 'New messages in your chats',
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: _icon,
+            color: _yolk,
+            category: AndroidNotificationCategory.message,
+          ),
+          iOS: DarwinNotificationDetails(presentAlert: true, presentBanner: true, presentList: true, presentSound: true),
+        ),
+        payload: 'chat|${m.chatId}',
+      );
+    } catch (e) {
+      debugPrint('Message notification: $e');
+    }
+  }
 
   Future<void> _reschedule() async {
     try {

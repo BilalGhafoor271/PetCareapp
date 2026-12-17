@@ -14,7 +14,6 @@ import 'package:pawpilot/core/theme/colors.dart';
 import 'package:pawpilot/core/theme/theme.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:pawpilot/data/pets_store.dart';
 import 'package:pawpilot/features/account/account_routes.dart';
 import 'package:pawpilot/features/account/screens/studio_screen.dart';
@@ -31,8 +30,7 @@ void main() {
       final l = FontLoader(family)..addFont(rootBundle.load(file));
       await l.load();
     }
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
     Directory(out).createSync(recursive: true);
   });
 

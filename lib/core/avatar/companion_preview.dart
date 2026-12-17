@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/motion.dart';
 import 'avatar_catalog.dart';
 import 'sticker_rig.dart';
 
@@ -80,7 +79,7 @@ class _CompanionPreviewState extends State<CompanionPreview> with SingleTickerPr
   @override
   Widget build(BuildContext context) {
     final s = widget.sticker, rig = s.rig, art = _art;
-    _moving = widget.walking && !PPMotion.reduced(context) && art != null;
+    _moving = widget.walking && art != null; // walks even with less motion: the owner chose it
     if ((_moving || _legs > 0) && !_ticker.isActive) _ticker.start();
     final size = widget.size;
     if (rig == null || art == null) {

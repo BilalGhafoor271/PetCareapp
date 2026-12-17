@@ -9,7 +9,6 @@ import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
 import 'package:pawpilot/services/reminder_alerts.dart';
 import 'package:pawpilot/services/walk_watch.dart';
-import 'package:pawpilot/engine/symptom_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ignore: avoid_print
@@ -22,8 +21,7 @@ void main() {
   ReminderAlerts.onDevice = true;
 
   testWidgets('care reminders and the walk check, on the device', (t) async {
-    final content = await AppContent.load();
-    await SymptomEngine.load(content.raw);
+    await AppContent.load();
     SharedPreferences.setMockInitialValues({});
     final app = AppServices();
     await app.init();

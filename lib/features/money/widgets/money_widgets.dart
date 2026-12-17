@@ -1,3 +1,4 @@
+import '../../../core/icons/solid_icons.dart';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -49,6 +50,16 @@ String catIcon(String cat) => switch (cat) {
       'grooming' => PPLineIcons.scissors,
       'insurance' => PPLineIcons.shield,
       _ => PPLineIcons.receipt,
+    };
+
+/// Bold filled icon for an expense category (the "Add spending" tiles on the Money tab).
+String catSolidIcon(String cat) => switch (cat) {
+      'food' => PPSolidIcons.bowl,
+      'vet' => PPSolidIcons.kit,
+      'meds' => PPSolidIcons.pill,
+      'grooming' => PPSolidIcons.scissors,
+      'insurance' => PPSolidIcons.shield,
+      _ => PPSolidIcons.receipt,
     };
 
 /// Bare category icon (design `.ibox` without `.solid`).
