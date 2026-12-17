@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:material_ui/material_ui.dart' show Color, GlobalKey, NavigatorState, ScaffoldMessengerState;
 
 import '../core/routes.dart';
@@ -75,6 +76,7 @@ class ReminderAlerts {
         final tasks = app.health.careTasks(pet.id);
         for (var d = 0; d < days; d++) {
           final day = today.add(Duration(days: d));
+          final asks = [for (final t in tasks) if (t.time != null && !(d == 0 && t.done)) at(day, t.time!)];
           for (final t in tasks) {
             if (t.time == null || (d == 0 && t.done)) continue;
             final first = at(day, t.time!);
@@ -83,7 +85,10 @@ class ReminderAlerts {
               out.add(Alert(first, '${t.label} for ${pet.name}', _careAsk(t.kind, pet.name), payload: payload, category: 'care'));
             }
             final again = first.add(followUp);
-            if (d < 2 && again.isAfter(now)) {
+            // no "not logged yet" when another task for this pet is asked about around then:
+            // two notifications at once (09:00 water + breakfast again) is noise
+            final crowded = asks.any((x) => x != first && x.difference(again).abs() < const Duration(minutes: 30));
+            if (d < 2 && again.isAfter(now) && !crowded) {
               out.add(Alert(again, '${t.label} isn’t logged yet', _careAgain(t.kind, pet.name), payload: '$payload|again', category: 'care'));
             }
           }
@@ -101,7 +106,7 @@ class ReminderAlerts {
           final given = m.givenOn(day);
           for (var i = given; i < n; i++) {
             final t = at(day, m.times.isEmpty ? '08:00' : m.times[i.clamp(0, m.times.length - 1)]);
-            if (t.isAfter(now)) out.add(Alert(t, 'Medicine for ${petName(m.petId)}', 'Time to give ${m.name}.'));
+            if (t.isAfter(now)) out.add(Alert(t, 'Medicine for ${petName(m.petId)}', 'Time to give ${m.name}.', payload: 'med|${m.id}|${isoDate(day)}|$i'));
           }
         }
       }
@@ -110,7 +115,7 @@ class ReminderAlerts {
         if (r.archived || app.pets.byId(r.petId) == null) continue;
         final t = DateTime(r.due.year, r.due.month, r.due.day, 9);
         if (t.isAfter(now) && t.isBefore(now.add(const Duration(days: 60)))) {
-          out.add(Alert(t, '${petName(r.petId)}: ${r.title}', 'Due today. Open Petlee to mark it done.'));
+          out.add(Alert(t, '${petName(r.petId)}: ${r.title}', 'Due today. Open Petlee to mark it done.', payload: 'rem|${r.id}|${isoDate(r.due)}'));
         }
       }
     }
@@ -119,7 +124,7 @@ class ReminderAlerts {
       final who = names.length == 1 ? names.first : 'your pets';
       for (var d = 0; d < days; d++) {
         final t = at(today.add(Duration(days: d)), a.checkInTime);
-        if (t.isAfter(now)) out.add(Alert(t, 'How is $who today?', 'A quick 20-second check-in.'));
+        if (t.isAfter(now)) out.add(Alert(t, 'How is $who today?', 'A quick 20-second check-in.', payload: 'checkin|${isoDate(t)}'));
       }
     }
     out.sort((x, y) => x.at.compareTo(y.at));
@@ -209,7 +214,9 @@ class ReminderAlerts {
 
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false, _asked = false;
-  Timer? _debounce;
+  Timer? _debounce, _chatsDebounce;
+  // ignore: unused_field
+  AppLifecycleListener? _lifecycle;
 
   /// Off in widget tests and on platforms without notifications.
   static bool get supported => !kIsWeb && (Platform.isIOS || Platform.isAndroid) && (onDevice || !Platform.environment.containsKey('FLUTTER_TEST'));
@@ -225,7 +232,10 @@ class ReminderAlerts {
       s.addListener(_changed);
     }
     WalkWatch.onAction = (p) => _handle(p);
-    app.chats.onIncoming = (m) => unawaited(_message(m));
+    app.chats.onIncoming = _incoming;
+    // opening Petlee clears what it already shows; a chat read here clears its notification
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(tidyShown(opened: true)));
+    app.chats.addListener(_chatsChanged);
     WalkWatch.listen();
     unawaited(_startup());
     _changed();
@@ -326,8 +336,9 @@ class ReminderAlerts {
       icon: _icon,
       color: _yolk,
       actions: a.category == 'care' ? const [AndroidNotificationAction('done', 'Done', showsUserInterface: true, cancelNotification: true)] : null,
+      groupKey: 'petlee.${a.category ?? 'reminders'}',
     ),
-    iOS: DarwinNotificationDetails(presentAlert: true, presentBanner: true, presentList: true, presentSound: true, categoryIdentifier: a.category),
+    iOS: DarwinNotificationDetails(presentAlert: true, presentBanner: true, presentList: true, presentSound: true, categoryIdentifier: a.category, threadIdentifier: a.category ?? 'reminders'),
   );
 
   // ---------------------------------------------------------------- chat messages
@@ -343,10 +354,31 @@ class ReminderAlerts {
     }
   }
 
-  /// A new message from someone else: "Sara Khan" / "General · DHA Dog Walkers", with the text.
-  /// One notification per chat (the newest message replaces the last). Tapping opens the chat.
-  Future<void> _message(ChatMessage m) async {
+  final _waiting = <String, List<ChatMessage>>{}; // chat id -> messages not shown yet
+  Timer? _burst;
+  DateTime? _lastSound;
+
+  /// Messages that arrive together (Petlee waking up delivers everything sent while it slept)
+  /// become one notification per chat, and only the first one makes a sound.
+  void _incoming(ChatMessage m) {
     if (!_messagesOn) return;
+    // sent long ago and only delivered now: the chat list shows it as unread, no notification
+    if (DateTime.now().difference(m.at) > const Duration(minutes: 10)) return;
+    (_waiting[m.chatId] ??= []).add(m);
+    _burst?.cancel();
+    _burst = Timer(const Duration(milliseconds: 1500), () {
+      final all = Map.of(_waiting);
+      _waiting.clear();
+      for (final e in all.entries) {
+        unawaited(_message(e.value));
+      }
+    });
+  }
+
+  /// "Sara Khan" / "General · DHA Dog Walkers", with the newest text ("+2 more" when there are more).
+  /// One notification per chat (the newest replaces the last, quietly). Tapping opens the chat.
+  Future<void> _message(List<ChatMessage> ms) async {
+    final m = ms.last;
     try {
       await _init();
       await _askOnce();
@@ -356,7 +388,8 @@ class ReminderAlerts {
       if (uid != null) await hub.ensureProfiles({uid});
       final chat = hub.chat(m.chatId);
       final who = hub.profileOf(uid).name.isEmpty ? 'Someone' : hub.profileOf(uid).name;
-      final text = m.body.isNotEmpty ? m.body : (m.photo != null ? '📷 Photo' : 'New message');
+      final more = ms.length > 1 ? '  (+${ms.length - 1} more)' : '';
+      final text = (m.body.isNotEmpty ? m.body : (m.photo != null ? '📷 Photo' : 'New message')) + more;
       final String title, body;
       if (chat == null || chat.isDm) {
         title = who;
@@ -365,11 +398,14 @@ class ReminderAlerts {
         title = chat.isAnnounce ? '${chat.communityName} · Announcements' : '${chat.name} · ${chat.communityName}';
         body = '$who: $text';
       }
+      final now = DateTime.now();
+      final sound = _lastSound == null || now.difference(_lastSound!) > const Duration(seconds: 20);
+      if (sound) _lastSound = now;
       await _plugin.show(
         id: m.chatId.hashCode & 0x3fffffff,
         title: title,
         body: body,
-        notificationDetails: const NotificationDetails(
+        notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             'messages',
             'Messages',
@@ -379,8 +415,11 @@ class ReminderAlerts {
             icon: _icon,
             color: _yolk,
             category: AndroidNotificationCategory.message,
+            groupKey: 'petlee.messages',
+            onlyAlertOnce: !sound,
+            silent: !sound,
           ),
-          iOS: DarwinNotificationDetails(presentAlert: true, presentBanner: true, presentList: true, presentSound: true),
+          iOS: DarwinNotificationDetails(presentAlert: true, presentBanner: true, presentList: true, presentSound: sound, threadIdentifier: 'chat-${m.chatId}'),
         ),
         payload: 'chat|${m.chatId}',
       );
@@ -389,12 +428,17 @@ class ReminderAlerts {
     }
   }
 
+  void _chatsChanged() {
+    _chatsDebounce?.cancel();
+    _chatsDebounce = Timer(const Duration(seconds: 2), () => unawaited(tidyShown()));
+  }
+
   Future<void> _reschedule() async {
     try {
       await _init();
       // only the waiting ones: a walk notice or a care question already on screen stays
       await _plugin.cancelAllPendingNotifications();
-      await _clearAnswered();
+      await tidyShown();
       final alerts = plan(app, DateTime.now());
       if (alerts.isEmpty) return;
       await _askOnce();
@@ -417,13 +461,46 @@ class ReminderAlerts {
     }
   }
 
-  /// Take care questions off the screen once that task is logged in the app.
-  Future<void> _clearAnswered() async {
+  /// Whether a notification already on the phone has had its say: [opened] means Petlee is open
+  /// now (reminders that only ask to open it are done). [shown] are the payloads on screen.
+  static bool stale(AppServices app, String payload, {required bool opened, Set<String> shown = const {}}) {
+    final p = payload.split('|');
+    final today = todayIso();
+    switch (p[0]) {
+      case 'care':
+        if (p.length < 4) return false;
+        // logged, another day, or followed by its "not logged yet" (the newer one stays)
+        return p[3] != today || app.health.isCareDone(p[1], p[2]) || (p.length == 4 && shown.contains('$payload|again'));
+      case 'med':
+        if (p.length < 4) return false;
+        final m = app.health.medicines.where((x) => x.id == p[1]).firstOrNull;
+        return m == null || !m.active || p[2] != today || m.givenOn(DateTime.now()) > (int.tryParse(p[3]) ?? 0);
+      case 'rem':
+        final r = app.health.reminders.where((x) => x.id == p[1]).firstOrNull;
+        return r == null || r.archived || p.length < 3 || p[2] != today || opened;
+      case 'checkin':
+        return p.length < 2 || p[1] != today || opened;
+      case 'refresh':
+        return opened;
+      case 'chat':
+        final chat = app.chats.chat(payload.substring(5));
+        return chat != null && chat.unread == 0;
+    }
+    return false;
+  }
+
+  /// Takes notifications off the phone once they've had their say: a care task logged, a dose
+  /// given, a chat read, anything from an earlier day. Otherwise they pile up, and the whole
+  /// pile shows again with every new one.
+  Future<void> tidyShown({bool opened = false}) async {
+    if (!_ready) return;
     try {
-      for (final n in await _plugin.getActiveNotifications()) {
-        final p = n.payload?.split('|');
-        if (p == null || p.length < 4 || p[0] != 'care' || n.id == null) continue;
-        if (p[3] != todayIso() || app.health.isCareDone(p[1], p[2])) await _plugin.cancel(id: n.id!);
+      final active = await _plugin.getActiveNotifications();
+      final shown = {for (final n in active) ?n.payload};
+      for (final n in active) {
+        final p = n.payload;
+        if (p == null || n.id == null) continue;
+        if (stale(app, p, opened: opened, shown: shown)) await _plugin.cancel(id: n.id!);
       }
     } catch (_) {
       // older phones can't list shown notifications
