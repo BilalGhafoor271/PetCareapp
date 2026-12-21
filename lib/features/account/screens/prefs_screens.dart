@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/format.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../data/account_store.dart';
 import '../../../data/app_services.dart';
 import '../../../services/reminder_alerts.dart';
 import '../../../services/walk_watch.dart';
@@ -86,15 +87,60 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     setState(() {});
   }
 
-  Future<void> _pickTime(BuildContext context) async {
-    final a = context.appRead.account;
-    final p = a.checkInTime.split(':');
+  /// Android: whether reminders may come at their exact time (null elsewhere or not known yet).
+  bool? _exact;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkExact();
+  }
+
+  Future<void> _checkExact() async {
+    final v = await ReminderAlerts.exactAllowed();
+    if (mounted && v != _exact) setState(() => _exact = v);
+  }
+
+  Future<void> _pickTime(BuildContext context, String current, String help, void Function(String hhmm) save) async {
+    final p = current.split(':');
     final t = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay(hour: int.tryParse(p.first) ?? 19, minute: p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0),
-      helpText: 'Daily check-in time',
+      initialTime: TimeOfDay(hour: int.tryParse(p.first) ?? 9, minute: p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0),
+      helpText: help,
     );
-    if (t != null) a.set((x) => x.checkInTime = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+    if (t != null) save('${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+  }
+
+  /// Whether [hhmm] falls in the quiet hours (when they are on).
+  static bool _inQuiet(AccountStore a, String hhmm) {
+    int m(String x) {
+      final p = x.split(':');
+      return (int.tryParse(p[0]) ?? 0) * 60 + (p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0);
+    }
+
+    if (!a.quietHours) return false;
+    final t = m(hhmm), f = m(a.quietFrom), to = m(a.quietTo);
+    if (f == to) return false;
+    return f < to ? t >= f && t < to : t >= f || t < to;
+  }
+
+  Widget _timePill(BuildContext context, String hhmm, {String? label}) {
+    final c = context.pp;
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 15),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: c.line)),
+      child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+        PPIcon(PPIcons.clock, size: 16, color: c.ink),
+        const SizedBox(width: 6),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label == null ? time12(hhmm) : '$label ${time12(hhmm)}', style: PPText.text(13.5, weight: 600, color: c.ink)),
+          ),
+        ),
+      ]),
+    );
   }
 
   @override
@@ -125,18 +171,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           index: 1,
           child: _CardRow(
             title: 'Check-in time',
-            subtitle: 'We nudge you at this time',
-            onTap: () => _pickTime(context),
-            trailing: Container(
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 15),
-              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: c.line)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                PPIcon(PPIcons.clock, size: 16, color: c.ink),
-                const SizedBox(width: 6),
-                Text(time12(a.checkInTime), style: PPText.text(13.5, weight: 600, color: c.ink)),
-              ]),
-            ),
+            subtitle: _inQuiet(a, a.checkInTime) ? 'This is in your quiet hours, so it won’t come. Pick another time.' : 'We nudge you at this time',
+            onTap: () => _pickTime(context, a.checkInTime, 'Daily check-in time', (v) => a.set((s) => s.checkInTime = v)),
+            trailing: _timePill(context, a.checkInTime),
+          ),
+        ),
+        const SizedBox(height: 10),
+        PPEnter(
+          index: 1,
+          child: _CardRow(
+            title: 'Reminder time',
+            subtitle: 'For reminders and vaccines on their day, and medicines without a set time',
+            onTap: () => _pickTime(context, a.reminderTime, 'Reminder time', (v) => a.set((s) => s.reminderTime = v)),
+            trailing: _timePill(context, a.reminderTime),
           ),
         ),
         const SizedBox(height: 10),
@@ -144,11 +191,43 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           index: 2,
           child: _CardRow(
             title: 'Quiet hours',
-            subtitle: '10:00 PM – 7:00 AM · SOS still works',
-            onTap: () => _setExtra('quiet', !x('quiet', true)),
-            trailing: PPSwitch(value: x('quiet', true), onChanged: (v) => _setExtra('quiet', v)),
+            subtitle: a.quietHours
+                ? '${time12(a.quietFrom)} – ${time12(a.quietTo)}. No notifications then, except medicine doses at their set time'
+                : 'Off. Notifications can come at any time',
+            onTap: () => a.set((s) => s.quietHours = !s.quietHours),
+            trailing: PPSwitch(value: a.quietHours, onChanged: (v) => a.set((s) => s.quietHours = v)),
           ),
         ),
+        if (a.quietHours) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: () => _pickTime(context, a.quietFrom, 'Quiet hours start', (v) => a.set((s) => s.quietFrom = v)),
+                child: _timePill(context, a.quietFrom, label: 'From'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: GestureDetector(
+                onTap: () => _pickTime(context, a.quietTo, 'Quiet hours end', (v) => a.set((s) => s.quietTo = v)),
+                child: _timePill(context, a.quietTo, label: 'To'),
+              ),
+            ),
+          ]),
+        ],
+        if (_exact == false) ...[
+          const SizedBox(height: 10),
+          _CardRow(
+            title: 'On-time reminders',
+            subtitle: 'Android may send reminders late or several at once. Tap to allow exact times for Petlee.',
+            onTap: () async {
+              await ReminderAlerts.allowExact();
+              await _checkExact();
+            },
+            trailing: PPIcon(PPIcons.chev, size: 16, color: c.muted),
+          ),
+        ],
         const SizedBox(height: 10),
         PPEnter(
           index: 3,

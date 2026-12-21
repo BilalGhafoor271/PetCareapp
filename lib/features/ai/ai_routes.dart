@@ -7,7 +7,7 @@ import 'screens/first_aid_screens.dart';
 import 'screens/history_screen.dart';
 import 'screens/triage_screen.dart';
 
-/// AI screens by route name (see core/routes.dart). Ask Petlee (Claude, online) is the one assistant; the body map feeds it; First aid and SOS work offline.
+/// AI screens by route name (see core/routes.dart). Ask Petlee (the AI, online) is the one assistant; the body map feeds it; First aid and SOS work offline.
 final Map<String, WidgetBuilder> aiRoutes = {
   Routes.chat: (_) => const ChatScreen(),
   Routes.bodyMap: (_) => const BodyMapScreen(),

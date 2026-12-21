@@ -47,6 +47,11 @@ class Pet {
   /// Backdrop colour behind the pet's photo ('#RRGGBB', null = the species tint, see `petTint`).
   String? photoBg;
 
+  /// Someone else's pet this account helps care for (Family and carers): the owner's account id and
+  /// name. Null for the account's own pets. A shared pet is never saved into this account's own data.
+  String? ownerId, sharedBy;
+  bool get isShared => ownerId != null;
+
   String get speciesLabel => kSpeciesLabels[species] ?? species;
 
   /// Age in years (decimal), or null when the birthday is unknown.
@@ -110,6 +115,18 @@ class PetsStore extends Repo {
 
   Pet? get active => pets.isEmpty ? null : pets.firstWhere((p) => p.id == activeId, orElse: () => pets.first);
   bool get hasPets => pets.isNotEmpty;
+
+  /// The account's own pets (not ones shared with it).
+  List<Pet> get own => pets.where((p) => !p.isShared).toList();
+
+  /// Puts the pets shared with this account in place of the previous ones (they are not saved
+  /// with the account's own pets). Own pets come first.
+  void setShared(List<Pet> shared) {
+    pets.removeWhere((p) => p.isShared);
+    pets.addAll(shared);
+    if (activeId != null && byId(activeId) == null) activeId = pets.isEmpty ? null : pets.first.id;
+    notifyListeners();
+  }
   Pet? byId(String? id) => id == null ? null : pets.where((p) => p.id == id).firstOrNull;
 
   void add(Pet p, {bool select = true}) {
@@ -121,6 +138,7 @@ class PetsStore extends Repo {
   void update(Pet p) => save(); // pets are mutable; call after editing fields
 
   void remove(String id) {
+    if (byId(id)?.isShared ?? false) return; // only its owner can remove it
     pets.removeWhere((p) => p.id == id);
     if (activeId == id) activeId = pets.isEmpty ? null : pets.first.id;
     save();
@@ -131,22 +149,25 @@ class PetsStore extends Repo {
     save();
   }
 
+  /// Empties the account's own pets. Shared pets stay: they belong to the sharing, which empties
+  /// them itself when the account changes.
   @override
   void clear() {
-    pets.clear();
+    pets.removeWhere((p) => !p.isShared);
     activeId = null;
   }
 
   @override
-  Map<String, dynamic> toJson() => {'pets': pets.map((p) => p.toJson()).toList(), 'activeId': activeId};
+  Map<String, dynamic> toJson() => {'pets': own.map((p) => p.toJson()).toList(), 'activeId': activeId};
 
   @override
   void fromJson(Map<String, dynamic> j) {
-    pets.addAll(((j['pets'] as List?) ?? []).map((e) => Pet.fromJson((e as Map).cast<String, dynamic>())));
+    // own pets first, before any shared ones
+    pets.insertAll(0, ((j['pets'] as List?) ?? []).map((e) => Pet.fromJson((e as Map).cast<String, dynamic>())));
     // Avatars are the downloaded stickers: older saved values become `sticker:<id>`, and pets saved
     // with a photo, cut-out or drawn cartoon get the sticker that matches their species (kept as they
     // are for species without stickers, or until the list has been downloaded: see [fitStickers]).
-    for (final p in pets) {
+    for (final p in own) {
       p.photoPath = upgradeStickerPath(p.photoPath);
       if (isSticker(p.photoPath)) continue;
       final demo = p.id == 'p_milo' || p.id == 'p_miso' ? 'sticker:${p.id.substring(2)}' : null;
@@ -159,7 +180,7 @@ class PetsStore extends Repo {
   /// or with one that was taken off the list get the one that matches their species and breed.
   void fitStickers() {
     var changed = false;
-    for (final p in pets) {
+    for (final p in own) {
       final id = stickerIdOf(p.photoPath);
       if (id != null && stickerById(id) != null) continue;
       final s = defaultSticker(p.species, p.breed);

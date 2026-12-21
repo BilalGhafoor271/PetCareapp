@@ -43,7 +43,7 @@ class RemindersScreen extends StatelessWidget {
       title: 'Reminders',
       subtitle: 'For ${pet.name}',
       gap: 0,
-      bottom: PPButton('Add reminder', icon: PPIcons.plus, onTap: () => showReminderSheet(context, pet: pet)),
+      bottom: pet.isShared ? null : PPButton('Add reminder', icon: PPIcons.plus, onTap: () => showReminderSheet(context, pet: pet)),
       children: [
         if (context.app.pets.pets.length > 1) const HealthPetSwitcher(),
         if (open.isEmpty) ...[const Gap(16), PPCard(child: PPEmpty('Nothing coming up for ${pet.name}. Add check-ups, boosters and treatments so you never miss one.'))],
@@ -341,7 +341,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
         title: 'Reminder',
         subtitle: 'For ${pet.name}',
         gap: 0,
-        trailing: PPIconButton(PPIcons.edit, label: 'Edit reminder', background: Colors.transparent, onTap: () => showReminderSheet(context, pet: pet, reminder: r)),
+        trailing: pet.isShared ? null : PPIconButton(PPIcons.edit, label: 'Edit reminder', background: Colors.transparent, onTap: () => showReminderSheet(context, pet: pet, reminder: r)),
         children: [
           PPCard(
             padding: const EdgeInsets.all(18),
@@ -410,7 +410,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
             ]),
           ],
           const Gap(16),
-          PPButton('Delete reminder', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
+          if (!pet.isShared) PPButton('Delete reminder', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
             final ok = await confirmPP(context, title: 'Delete "${r.title}"?', confirm: 'Delete', danger: true);
             if (!ok || !context.mounted) return;
             _dirty = false;

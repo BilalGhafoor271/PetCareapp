@@ -115,6 +115,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
   Widget build(BuildContext context) {
     final c = context.pp;
     final pet = healthPet(context);
+    final shared = pet?.isShared ?? false;
     final ex = _existing;
     final hasFile = _path != null && File(_path!).existsSync();
     return PPSubPage(
@@ -122,8 +123,9 @@ class _DocumentScreenState extends State<DocumentScreen> {
       subtitle: pet == null ? null : 'For ${pet.name}',
       gap: 0,
       trailing: ex == null ? null : PPIconButton(PPIcons.upload, label: 'Share', background: Colors.transparent, onTap: () => _share(ex)),
-      bottom: PPButton(ex == null ? 'Save record' : 'Save', onTap: _busy ? null : _save),
+      bottom: shared ? null : PPButton(ex == null ? 'Save record' : 'Save', onTap: _busy ? null : _save),
       children: [
+        if (shared) ...[PPNotice('Only ${pet!.sharedBy} can change ${pet.name}’s documents.', kind: PPNoticeKind.sky), const Gap(12)],
         const Gap(4),
         PPSegmented<String>(options: const [('photo', 'Photo'), ('note', 'Note')], value: _kind, onChanged: (v) => setState(() => _kind = v)),
         if (_kind == 'photo') ...[
@@ -184,7 +186,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
             icon: PPIcons.ask,
           ),
         ],
-        if (ex != null) ...[
+        if (ex != null && !shared) ...[
           const Gap(16),
           PPButton('Delete record', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
             final ok = await confirmPP(context, title: 'Delete "${ex.title}"?', confirm: 'Delete', danger: true);

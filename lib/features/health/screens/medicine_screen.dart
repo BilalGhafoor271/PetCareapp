@@ -92,6 +92,7 @@ class _MedicineScreenState extends State<MedicineScreen> {
   Widget build(BuildContext context) {
     final c = context.pp;
     final pet = healthPet(context);
+    final shared = pet?.isShared ?? false;
     final ex = _existing;
     final every = switch (_freq) { 'weekly' => 'Every week', 'monthly' => 'Every month', _ => 'Every day' };
     String? left;
@@ -111,8 +112,9 @@ class _MedicineScreenState extends State<MedicineScreen> {
       title: ex == null ? 'Add medicine' : 'Edit medicine',
       subtitle: pet == null ? null : 'For ${pet.name}',
       gap: 0,
-      bottom: PPButton(ex == null ? 'Add medicine' : 'Save', onTap: _save),
+      bottom: shared ? null : PPButton(ex == null ? 'Add medicine' : 'Save', onTap: _save),
       children: [
+        if (shared) ...[PPNotice('Only ${pet!.sharedBy} can change ${pet.name}’s medicines. You can give doses from the Health tab.', kind: PPNoticeKind.sky), const Gap(12)],
         if (ex != null)
           PPCard(
             color: c.clayT,
@@ -197,8 +199,8 @@ class _MedicineScreenState extends State<MedicineScreen> {
         const FieldLabel('Tablets or doses left', optional: 'Optional'),
         PPField(controller: _supply, hint: 'e.g. 30', suffix: 'tablets', keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly]),
         const FieldLabel('Notes', optional: 'Optional'),
-        PPField(controller: _notes, hint: 'e.g. Prescribed by Dr. Patel for itchy skin', maxLines: 4),
-        if (ex != null) ...[
+        PPField(controller: _notes, hint: 'What it was for and how it worked, e.g. For itchy ears, cleared up in 5 days', maxLines: 4),
+        if (ex != null && !shared) ...[
           const Gap(16),
           PPButton('Delete medicine', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: _delete),
         ],

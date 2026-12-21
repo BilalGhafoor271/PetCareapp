@@ -12,6 +12,7 @@ import '../../../data/content.dart';
 import '../../../data/pets_store.dart';
 import '../../../data/repo.dart';
 import '../../../core/avatar/sample_photos.dart';
+import 'family_screen.dart' show ShareInvitesCard;
 import 'studio_screen.dart';
 
 /// 03 · Add or edit a pet. Arguments: String? petId (null = add a new pet).
@@ -345,7 +346,15 @@ class _PetBasicsScreenState extends State<PetBasicsScreen> {
           ? null
           : PPIconButton(PPIcons.edit, label: "Change ${p.name}'s avatar", background: Colors.transparent, border: false, onTap: () => Navigator.pushNamed(context, Routes.studio, arguments: p.id)),
       bottom: bottom,
-      children: _fields(),
+      children: [
+        // someone invited this new account to help with their pets: accept here, no own pet needed
+        if (p == null && context.app.sharing.invites.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const ShareInvitesCard(),
+          Text('Or add your own pet:', style: PPText.label.copyWith(color: context.pp.ink2)),
+        ],
+        ..._fields(),
+      ],
     );
     if (!_onboarding) return page;
     return PopScope(

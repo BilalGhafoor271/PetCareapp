@@ -16,7 +16,7 @@ import '../pet_record.dart';
 import '../ai_reach.dart';
 import '../widgets/ai_widgets.dart';
 
-/// Ask Petlee. Signed in online, Claude (Haiku, through the `ask-petlee` Edge Function) answers
+/// Ask Petlee. Signed in online, the AI model (GLM 5.3 Flash with a DeepSeek fallback, through the `ask-petlee` Edge Function) answers
 /// with the pet's whole record from the app ([petRecord]), streaming as it writes. Offline or after
 /// the daily limit it says so, with SOS and First aid (which work offline) one tap away.
 /// Conversations are kept per pet when "AI memory" is on (Settings), otherwise only for this visit.
@@ -34,8 +34,8 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<ChatMsg> _session = []; // used when AI memory is off
   bool _typing = false;
   bool _started = false;
-  String? _streaming; // Claude's answer so far, while it writes
-  int? _left; // Claude messages left today
+  String? _streaming; // the AI's answer so far, while it writes
+  int? _left; // the AI messages left today
   AiCloudProblem? _problem; // why the last question got no answer (shown until the next one)
 
   @override
@@ -107,7 +107,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _add(ChatMsg(id: newId('m'), fromAi: false, text: text, date: DateTime.now()));
     if (pet == null) return;
     if (!aiReachable(app)) {
-      setState(() => _problem = AiCloudProblem.offline);
+      // online, but the login is gone: that's not an internet problem
+      setState(() => _problem = app.cloud != null && app.cloud!.user == null ? AiCloudProblem.signin : AiCloudProblem.offline);
       _toEnd();
       return;
     }
@@ -116,10 +117,10 @@ class _ChatScreenState extends State<ChatScreen> {
       _problem = null;
     });
     _toEnd();
-    unawaited(_askClaude(AiCloud(app.cloud?.client), text));
+    unawaited(_askAi(AiCloud(app.cloud?.client), text));
   }
 
-  Future<void> _askClaude(AiCloud cloud, String text) async {
+  Future<void> _askAi(AiCloud cloud, String text) async {
     final app = context.appRead;
     final pet = app.pets.active!;
     final before = _messages(app);
@@ -146,7 +147,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _streaming = null;
         _left = r.left;
       });
-      // Claude's answer as written (no badge, headings or reordering), with its follow-ups and guide buttons
+      // the AI's answer as written (no badge, headings or reordering), with its follow-ups and guide buttons
       _add(
         ChatMsg(
           id: newId('m'),
@@ -454,7 +455,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
-/// Claude's answer. A health answer comes as labelled lines (Likely, Do now, Medicine, Feed,
+/// The AI's answer. A health answer comes as labelled lines (Likely, Do now, Medicine, Feed,
 /// Watch for) and is shown as a small home-care card: the likely cause as a headline, numbered
 /// steps, the medicine in a green box and what to watch for in an amber box. Anything else is
 /// shown as written: paragraphs, its own numbered lines and **bold**. Nothing is moved or added.

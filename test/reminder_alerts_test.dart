@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/content.dart';
 import 'package:pawpilot/data/repo.dart';
+import 'package:pawpilot/features/health/health_store.dart';
 import 'package:pawpilot/services/reminder_alerts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -74,6 +75,62 @@ void main() {
     expect(app.health.lastEvent(pet.id, 'food')?.taskId, task.id);
     expect(ReminderAlerts.answer(app, dinner.first.payload!), contains('already logged'));
     expect(ReminderAlerts.plan(app, morning).where((a) => a.payload?.startsWith('care|${pet.id}|${task.id}|') == true && a.at.day == morning.day), isEmpty);
+  });
+
+  test('quiet hours: no care, check-in or follow-ups at night; reminders move to the morning; doses still come', () async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppServices();
+    await app.init();
+    await app.startDemo();
+    final a = app.account;
+    expect((a.quietHours, a.quietFrom, a.quietTo, a.reminderTime), (true, '22:00', '07:00', '09:00'), reason: 'on by default, 10 PM to 7 AM');
+    final pet = app.pets.pets.first;
+    for (final t in app.health.careTasks(pet.id).where((t) => t.time != null).toList()) {
+      app.health.saveCareTask(t..time = '12:00');
+    }
+    final late = app.health.careTasks(pet.id).firstWhere((t) => t.time != null);
+    app.health.saveCareTask(late..time = '23:15');
+    if (app.health.isCareDone(pet.id, late.id)) app.health.toggleCare(pet.id, late.id);
+    a.checkInTime = '23:30';
+    final morning = DateTime.now().copyWith(hour: 8, minute: 0, second: 0);
+    final tomorrow = DateTime(morning.year, morning.month, morning.day + 1);
+    app.health.saveReminder(Reminder(id: 'r-quiet', petId: pet.id, title: 'Flea treatment', due: tomorrow));
+    app.health.saveMedicine(Medicine(id: 'm-night', petId: pet.id, name: 'Night drops', times: ['23:00'], start: morning.subtract(const Duration(days: 1))));
+    bool night(DateTime t) => t.hour >= 22 || t.hour < 7;
+
+    var plan = ReminderAlerts.plan(app, morning);
+    expect(plan.where((x) => night(x.at) && !x.title.startsWith('Medicine')), isEmpty, reason: 'only medicine doses at night');
+    expect(plan.any((x) => x.title == 'Medicine for ${pet.name}' && x.at.hour == 23), isTrue, reason: 'a dose at its set time');
+    expect(plan.any((x) => x.payload?.startsWith('care|${pet.id}|${late.id}|') == true), isFalse);
+    expect(plan.any((x) => x.title.startsWith('How is')), isFalse, reason: 'check-in time inside the quiet hours');
+    final flea = plan.firstWhere((x) => x.payload == 'rem|r-quiet|${isoDate(tomorrow)}');
+    expect((flea.at.hour, flea.at.minute), (9, 0), reason: 'reminders at the reminder time');
+
+    // a reminder time inside the quiet hours moves to when they end
+    a.reminderTime = '06:00';
+    plan = ReminderAlerts.plan(app, morning);
+    expect(plan.firstWhere((x) => x.payload == 'rem|r-quiet|${isoDate(tomorrow)}').at.hour, 7);
+
+    // quiet hours off: night times come as set
+    a.quietHours = false;
+    plan = ReminderAlerts.plan(app, morning);
+    expect(plan.any((x) => x.payload?.startsWith('care|${pet.id}|${late.id}|') == true && x.at.hour == 23), isTrue);
+    expect(plan.any((x) => x.title.startsWith('How is') && x.at.hour == 23), isTrue);
+  });
+
+  test('a notification leaves by itself when its follow-up comes, or at the end of its day', () async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppServices();
+    await app.init();
+    await app.startDemo();
+    final morning = DateTime.now().copyWith(hour: 8, minute: 0, second: 0);
+    final plan = ReminderAlerts.plan(app, morning);
+    for (final x in plan.where((x) => x.payload != 'refresh')) {
+      expect(x.until, isNotNull, reason: '$x');
+      expect(x.until!.isAfter(x.at), isTrue);
+      final again = plan.where((y) => y.payload == '${x.payload}|again').firstOrNull;
+      expect(x.until, again?.at ?? DateTime(x.at.year, x.at.month, x.at.day + 1), reason: '$x');
+    }
   });
 
   test('walk notice logs one walk for the dog, and only once', () async {

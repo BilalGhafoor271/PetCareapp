@@ -13,7 +13,11 @@
     <application
         android:label="Petlee"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false">
+        <!-- No Android backup: restoring an old saved login on a new install gives a refused token
+             and every online screen says "no internet". Data comes back from the account instead. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -48,7 +48,7 @@ class _HealthTabState extends State<HealthTab> {
         const SizedBox(height: 20),
         if (today) ...[
           e(_FeelCard(pet: pet)),
-          HSec('Quick log', action: 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
+          HSec('Quick log', action: pet.isShared ? null : 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
           e(_QuickLog(pet: pet)),
           HSec("${pet.name}'s records"),
           e(_RecordsList(pet: pet)),
@@ -60,13 +60,13 @@ class _HealthTabState extends State<HealthTab> {
 
   List<Widget> _records(BuildContext context, Pet pet) => [
         _WeightCard(pet: pet),
-        HSec('Daily routine', action: 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
+        HSec('Daily routine', action: pet.isShared ? null : 'Edit list', onAction: () => Navigator.pushNamed(context, Routes.careTasks)),
         _RoutineGroup(pet: pet),
-        HSec('Medicines', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.medicine)),
+        HSec('Medicines', action: pet.isShared ? null : 'Add', onAction: () => Navigator.pushNamed(context, Routes.medicine)),
         _MedicinesGroup(pet: pet),
-        HSec('Vaccines', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.vaccine)),
+        HSec('Vaccines', action: pet.isShared ? null : 'Add', onAction: () => Navigator.pushNamed(context, Routes.vaccine)),
         _VaccinesGroup(pet: pet),
-        HSec('Documents', action: 'Add', onAction: () => Navigator.pushNamed(context, Routes.document)),
+        HSec('Documents', action: pet.isShared ? null : 'Add', onAction: () => Navigator.pushNamed(context, Routes.document)),
         _DocumentsGroup(pet: pet),
         const HSec('History'),
         _HistoryGroup(pet: pet),

@@ -77,7 +77,9 @@ class MainActivity : FlutterActivity() {
             worker.execute {
                 val lines = try {
                     if (path.lowercase().endsWith(".pdf")) readPdf(path) else readImage(path)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // shows in logcat; the app then says "No text found"
+                    android.util.Log.e("PetleeBill", "reading $path failed", e)
                     emptyList()
                 }
                 Handler(Looper.getMainLooper()).post { result.success(lines) }
@@ -127,7 +129,29 @@ class MainActivity : FlutterActivity() {
 
     private fun readImage(path: String): List<Map<String, Any>> {
         val image = InputImage.fromFilePath(this, android.net.Uri.fromFile(File(path)))
-        return recognize(image, image.width, image.height, 0)
+        var best = recognize(image, image.width, image.height, 0)
+        // A bill photographed sideways or upside down (a saved or forwarded picture has no "this way up"):
+        // few prices come out, so read it turned the other ways too and keep the turn with clearly more prices.
+        var bestScore = prices(best)
+        if (bestScore >= 3) return best
+        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, opts)
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / (sample * 2) >= 2000) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return best
+        for (deg in intArrayOf(0, 90, 180, 270)) {
+            val lines = recognize(InputImage.fromBitmap(bmp, deg), bmp.width, bmp.height, 0)
+            val score = prices(lines)
+            if (score >= bestScore + 2) { best = lines; bestScore = score }
+        }
+        bmp.recycle()
+        return best
+    }
+
+    /** How many read lines hold a price (12.50, 1,234.00, 12,50). */
+    private fun prices(lines: List<Map<String, Any>>): Int {
+        val re = Regex("\\d[.,]\\d{2}(?!\\d)")
+        return lines.count { re.containsMatchIn(it["text"] as? String ?: "") }
     }
 
     private fun readPdf(path: String): List<Map<String, Any>> {

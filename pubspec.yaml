@@ -79,6 +79,7 @@ flutter:
     - assets/brand/
     - assets/pets/
     - assets/people/
+    - assets/models/
 
   fonts:
     - family: Bricolage

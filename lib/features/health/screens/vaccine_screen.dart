@@ -70,6 +70,7 @@ class _VaccineScreenState extends State<VaccineScreen> {
   Widget build(BuildContext context) {
     final c = context.pp;
     final pet = healthPet(context);
+    final shared = pet?.isShared ?? false;
     final ex = _existing;
     final options = HealthContent.vaccinesFor(pet?.species ?? 'dog').map(plainVaccine).toList();
     final dueIn = ex == null ? null : Fmt.daysUntil(ex.due);
@@ -78,8 +79,9 @@ class _VaccineScreenState extends State<VaccineScreen> {
       subtitle: pet == null ? null : 'For ${pet.name}',
       gap: 0,
       trailing: ex == null ? null : PPIconButton(PPIcons.edit, label: 'Edit name', background: Colors.transparent, onTap: () => focusFieldIn(_nameKey)),
-      bottom: PPButton(ex == null ? 'Add vaccine' : 'Save', onTap: _save),
+      bottom: shared ? null : PPButton(ex == null ? 'Add vaccine' : 'Save', onTap: _save),
       children: [
+        if (shared) ...[PPNotice('Only ${pet!.sharedBy} can change ${pet.name}’s vaccines.', kind: PPNoticeKind.sky), const Gap(12)],
         if (ex != null)
           PPCard(
             color: c.skyT,
@@ -149,7 +151,7 @@ class _VaccineScreenState extends State<VaccineScreen> {
           const Gap(12),
           Text("Plain names in brackets are what the vaccine protects against, so you don't need to know the medical name.", style: PPText.xs.copyWith(color: c.muted)),
         ],
-        if (ex != null) ...[
+        if (ex != null && !shared) ...[
           const Gap(16),
           PPButton('Delete vaccine', kind: PPButtonKind.danger, icon: PPIcons.trash, height: 44, onTap: () async {
             final ok = await confirmPP(context, title: 'Delete ${ex.name}?', confirm: 'Delete', danger: true);

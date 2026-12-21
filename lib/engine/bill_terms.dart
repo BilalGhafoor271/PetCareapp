@@ -72,7 +72,7 @@ const List<BillTerm> kBillTerms = [
       'A quick blood check to make sure your pet is safe to have anaesthetic (be put to sleep for surgery).'),
   BillTerm(['senior profile', 'senior screen', 'senior wellness', 'wellness panel', 'wellness screen'], 'Senior health check bloods', _t,
       'A set of blood and sometimes urine tests for older pets, to find problems early.'),
-  BillTerm(['electrolytes', 'lytes', 'na k cl'], 'Body salts test', _t, 'Measures sodium, potassium and chloride. Useful when a pet is sick, vomiting or not drinking.'),
+  BillTerm(['electrolytes', 'lytes', 'na k cl', 'lyte 4', 'lyte4', 'lytes 4', 'lyte panel'], 'Body salts test', _t, 'Measures sodium, potassium and chloride. Useful when a pet is sick, vomiting or not drinking.'),
   BillTerm(['glucose', 'blood glucose', 'bg', 'glucose curve', 'fructosamine'], 'Blood sugar test', _t, 'Checks blood sugar. Used for diabetes checks and to adjust insulin.'),
   BillTerm(['t4', 'tt4', 'total t4', 'thyroid', 'free t4', 'ft4', 'tsh'], 'Thyroid test', _t, 'Checks the thyroid gland. Common in older cats (overactive) and dogs (underactive).'),
   BillTerm(['sdma'], 'Kidney test (SDMA)', _t, 'An early kidney check that can find kidney problems sooner than older tests.'),
@@ -201,7 +201,7 @@ const List<BillTerm> kBillTerms = [
   // ---------------------------------------------------------------- fluids, hospital stay and injections
   BillTerm(['iv fluids', 'intravenous fluids', 'fluid therapy', 'fluids iv', 'drip', 'iv drip', 'lrs', 'hartmanns', "hartmann's", 'saline', 'nacl', 'crystalloid', 'iv therapy', 'fluids'], 'Fluids into a vein (drip)', _tr,
       'Fluid given through a drip to treat or prevent dehydration and support the organs. Often charged per day.'),
-  BillTerm(['sq fluids', 'sc fluids', 'subcut fluids', 'subcutaneous fluids', 'sub-q fluids', 'subq fluids'], 'Fluids under the skin', _tr,
+  BillTerm(['sq fluids', 'sc fluids', 'subcut fluids', 'subcutaneous fluids', 'sub-q fluids', 'subq fluids', 'fluids subcutaneous', 'fluids subcut', 'fluids sc', 'fluids sq', 'fluids sub-q'], 'Fluids under the skin', _tr,
       'Fluid placed under the skin, where it slowly soaks in. Common for dehydrated or kidney cats.'),
   BillTerm(['iv catheter', 'catheter', 'cannula', 'iv cannula', 'catheter placement', 'cath', 'iv line'], 'Drip line in a vein', _su, 'A small tube placed in a vein (usually a leg) so medicines and fluids can be given easily.'),
   BillTerm(['fluid pump', 'infusion pump', 'syringe driver', 'pump'], 'Drip pump', _su, 'A machine that gives fluid or medicine at an exact speed.'),

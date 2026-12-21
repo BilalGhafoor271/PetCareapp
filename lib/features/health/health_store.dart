@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../../data/app_services.dart';
 import '../../data/content.dart';
 import '../../data/pets_store.dart';
@@ -443,6 +445,162 @@ class HealthStore extends Repo {
   final List<HealthDoc> documents = [];
   final List<Reminder> reminders = [];
 
+  // ---------------------------------------------------------------- pets shared with this account
+
+  /// Pets someone else shared with this account (Family and carers). Their records are shown here
+  /// but never saved into this account's own data; care done for them goes to [onSharedCare].
+  final Set<String> _shared = {};
+
+  /// A care action on a shared pet (a meal ticked, a dose given…), to send to its owner.
+  void Function(String petId, String kind, Map<String, dynamic> data)? onSharedCare;
+
+  /// Whether this account may change the pet's set-up (its own pets: yes; shared ones: care only).
+  bool canEdit(String petId) => !_shared.contains(petId);
+
+  bool isSharedPet(String petId) => _shared.contains(petId);
+
+  /// The shared pets whose records are shown.
+  Set<String> get sharedIds => Set.of(_shared);
+
+  void _tell(String petId, String kind, Map<String, dynamic> data) {
+    if (_shared.contains(petId)) onSharedCare?.call(petId, kind, data);
+  }
+
+  /// One pet's records, as its owner publishes them for its carers.
+  Map<String, dynamic> petSlice(String petId) => _dump((id) => id == petId);
+
+  /// Shows a shared pet's records (from its owner's copy), replacing what was shown before.
+  void putShared(String petId, Map<String, dynamic> slice) {
+    _dropPet(petId);
+    _shared.add(petId);
+    try {
+      _load(slice, (id) => id == petId);
+    } catch (e) {
+      debugPrint('Could not read shared pet $petId: $e');
+    }
+    notifyListeners();
+  }
+
+  /// Stops showing shared pets (sharing ended, or another account signed in). Null = all of them.
+  void dropShared([Iterable<String>? petIds]) {
+    for (final id in (petIds ?? _shared).toList()) {
+      if (!_shared.remove(id)) continue;
+      _dropPet(id);
+    }
+    notifyListeners();
+  }
+
+  /// Applies care someone did for a shared pet (one `pet_actions` row): the owner's phone takes a
+  /// carer's action into its records, and a carer's phone shows its own actions the owner has not
+  /// taken in yet. Doing it twice changes nothing. Returns whether anything changed.
+  bool applyAction(String petId, String kind, Map<String, dynamic> d, {String? by, PetsStore? pets}) {
+    var changed = false;
+    DateTime at(Object? v) => DateTime.tryParse('${v ?? ''}')?.toLocal() ?? DateTime.now();
+    void tick(String day, String? task, bool on) {
+      if (task == null || task.isEmpty) return;
+      final list = _careDone.putIfAbsent(petId, () => {}).putIfAbsent(day, () => []);
+      if (on && !list.contains(task)) {
+        list.add(task);
+        changed = true;
+      } else if (!on && list.remove(task)) {
+        changed = true;
+      }
+    }
+
+    void addEvent(String? id, String? kind, DateTime when, String? task) {
+      if (id == null || kind == null || _events.any((e) => e.id == id)) return;
+      _events.add(CareEvent(id: id, petId: petId, kind: kind, at: when, by: by, taskId: task));
+      changed = true;
+    }
+
+    switch (kind) {
+      case 'care':
+        tick('${d['day'] ?? todayIso()}', d['task'] as String?, d['off'] != true);
+        if (d['off'] != true) addEvent(d['event'] as String?, d['kind'] as String?, at(d['at']), d['task'] as String?);
+      case 'event':
+        final id = d['id'] as String?;
+        if (d['remove'] == true) {
+          final e = _events.where((x) => x.id == id).firstOrNull;
+          if (e != null) {
+            _events.remove(e);
+            if (e.taskId != null) _careDone[e.petId]?[isoDate(e.at)]?.remove(e.taskId);
+            changed = true;
+          }
+        } else {
+          final when = at(d['at']);
+          tick(isoDate(when), d['task'] as String?, true);
+          addEvent(id, d['kind'] as String?, when, d['task'] as String?);
+        }
+      case 'dose':
+        final m = medicines.where((x) => x.id == d['id'] && x.petId == petId).firstOrNull;
+        final day = '${d['day'] ?? todayIso()}';
+        final slot = (d['slot'] as num?)?.toInt();
+        if (m != null && slot != null && slot >= 0) {
+          // by slot (the 1st, 2nd… dose of the day), so taking the same action in twice changes nothing
+          if (d['undo'] == true) {
+            if (m.given.remove('$day:$slot')) {
+              if (m.supply != null) m.supply = m.supply! + 1;
+              changed = true;
+            }
+          } else if (!m.given.contains('$day:$slot') && slot < math.max(1, m.dosesOn(parseIso(day)))) {
+            m.given.add('$day:$slot');
+            if (m.supply != null && m.supply! > 0) m.supply = m.supply! - 1;
+            changed = true;
+          }
+        }
+      case 'checkin':
+        final log = DailyLog.fromJson({...d, 'petId': petId});
+        log.by ??= by;
+        _logs.removeWhere((l) => l.id == log.id || (l.petId == petId && _sameDay(l.date, log.date)));
+        _logs.add(log);
+        changed = true;
+      case 'weight':
+        final kg = (d['kg'] as num?)?.toDouble();
+        if (kg != null && kg > 0 && kg < 500) {
+          final when = at(d['date']);
+          final had = _weights.where((w) => w.petId == petId && _sameDay(w.date, when)).firstOrNull;
+          if (had?.kg != double.parse(kg.toStringAsFixed(2))) {
+            _weights.removeWhere((w) => w.petId == petId && _sameDay(w.date, when));
+            _weights.add(WeightEntry(id: newId('w'), petId: petId, date: when, kg: double.parse(kg.toStringAsFixed(2))));
+            final pet = pets?.byId(petId);
+            if (pet != null && !pet.isShared && weights(petId).last.date == when) {
+              pet.weightKg = double.parse(kg.toStringAsFixed(1));
+              pets!.update(pet);
+            }
+            changed = true;
+          }
+        }
+      case 'reminder':
+        final r = reminders.where((x) => x.id == d['id'] && x.petId == petId && !x.archived).firstOrNull;
+        // once per day: a carer's tap and the owner's copy arriving later must not move it twice
+        if (r != null && !(r.history.isNotEmpty && _sameDay(r.history.first, DateTime.now()))) {
+          r.history.insert(0, DateTime.now());
+          if (r.history.length > 20) r.history.removeLast();
+          if (r.every > 0) {
+            r.due = _dateOnly(DateTime.now()).add(Duration(days: r.every));
+          } else {
+            r.archived = true;
+          }
+          changed = true;
+        }
+    }
+    if (changed) _shared.contains(petId) ? notifyListeners() : save();
+    return changed;
+  }
+
+  void _dropPet(String petId) {
+    _care.remove(petId);
+    _careDone.remove(petId);
+    _targets.remove(petId);
+    _logs.removeWhere((e) => e.petId == petId);
+    _weights.removeWhere((e) => e.petId == petId);
+    _events.removeWhere((e) => e.petId == petId);
+    medicines.removeWhere((e) => e.petId == petId);
+    vaccines.removeWhere((e) => e.petId == petId);
+    documents.removeWhere((e) => e.petId == petId);
+    reminders.removeWhere((e) => e.petId == petId);
+  }
+
   // ---------------------------------------------------------------- daily care (cross-feature API)
 
   PetsStore? _pets;
@@ -480,6 +638,7 @@ class HealthStore extends Repo {
 
   /// Move a checklist task from [from] to [to] (indexes in [careTasks]).
   void reorderCare(String petId, int from, int to) {
+    if (!canEdit(petId)) return;
     final list = _care[petId] ??= _defs(petId);
     if (from < 0 || from >= list.length) return;
     final t = list.removeAt(from);
@@ -516,6 +675,7 @@ class HealthStore extends Repo {
     final e = CareEvent(id: newId('ev'), petId: petId, kind: kind, at: at ?? DateTime.now(), by: by, taskId: ticked);
     _events.add(e);
     save();
+    _tell(petId, 'event', {'id': e.id, 'kind': kind, 'at': e.at.toIso8601String(), 'task': ticked});
     return e;
   }
 
@@ -526,6 +686,7 @@ class HealthStore extends Repo {
     _events.remove(e);
     if (e.taskId != null) _careDone[e.petId]?[isoDate(e.at)]?.remove(e.taskId);
     save();
+    _tell(e.petId, 'event', {'id': e.id, 'remove': true});
   }
 
   /// Whether care task [taskId] is ticked off on [day] (today when null).
@@ -544,13 +705,16 @@ class HealthStore extends Repo {
       _events.add(e);
     }
     save();
+    _tell(petId, 'care', {'task': taskId, 'day': todayIso(), 'event': e?.id, 'kind': e?.kind, 'at': (e?.at ?? DateTime.now()).toIso8601String()});
     return e;
   }
 
   void toggleCare(String petId, String taskId) {
     final day = _careDone.putIfAbsent(petId, () => {}).putIfAbsent(todayIso(), () => []);
-    day.contains(taskId) ? day.remove(taskId) : day.add(taskId);
+    final on = !day.contains(taskId);
+    on ? day.add(taskId) : day.remove(taskId);
     save();
+    _tell(petId, 'care', {'task': taskId, 'day': todayIso(), if (!on) 'off': true});
   }
 
   /// Fraction (0..1) of the checklist done on [day].
@@ -575,6 +739,7 @@ class HealthStore extends Repo {
   }
 
   void saveCareTask(CareTask t) {
+    if (!canEdit(t.petId)) return;
     final list = _care[t.petId] ??= _defs(t.petId);
     final i = list.indexWhere((x) => x.id == t.id);
     if (i >= 0) {
@@ -588,11 +753,13 @@ class HealthStore extends Repo {
   }
 
   void deleteCareTask(String petId, String taskId) {
+    if (!canEdit(petId)) return;
     (_care[petId] ??= _defs(petId)).removeWhere((t) => t.id == taskId);
     save();
   }
 
   void resetCare(Pet pet) {
+    if (!canEdit(pet.id)) return;
     _care.remove(pet.id);
     ensureCare(pet);
     save();
@@ -608,13 +775,14 @@ class HealthStore extends Repo {
   Reminder? reminderById(String? id) => reminders.where((r) => r.id == id).firstOrNull;
 
   void saveReminder(Reminder r) {
+    if (!canEdit(r.petId)) return;
     if (!reminders.contains(r)) reminders.add(r);
     r.kind = reminderKind(r.title);
     save();
   }
 
   void deleteReminder(String id) {
-    reminders.removeWhere((r) => r.id == id);
+    reminders.removeWhere((r) => r.id == id && canEdit(r.petId));
     save();
   }
 
@@ -628,9 +796,11 @@ class HealthStore extends Repo {
       r.archived = true;
     }
     save();
+    _tell(r.petId, 'reminder', {'id': r.id});
   }
 
   void snoozeReminder(Reminder r, int days) {
+    if (!canEdit(r.petId)) return;
     final today = _dateOnly(DateTime.now());
     final base = r.due.isAfter(today) ? r.due : today;
     r.due = base.add(Duration(days: days));
@@ -650,10 +820,11 @@ class HealthStore extends Repo {
     _logs.removeWhere((l) => l.id == log.id || (l.petId == log.petId && _sameDay(l.date, log.date)));
     _logs.add(log);
     save();
+    _tell(log.petId, 'checkin', log.toJson());
   }
 
   void deleteLog(String id) {
-    _logs.removeWhere((l) => l.id == id);
+    _logs.removeWhere((l) => l.id == id && canEdit(l.petId));
     save();
   }
 
@@ -671,13 +842,14 @@ class HealthStore extends Repo {
     final pet = pets?.byId(petId);
     if (pet != null && weights(petId).last.date == d) {
       pet.weightKg = double.parse(kg.toStringAsFixed(1));
-      pets!.update(pet);
+      if (!pet.isShared) pets!.update(pet);
     }
     save();
+    _tell(petId, 'weight', {'kg': kg, 'date': d.toIso8601String()});
   }
 
   void deleteWeight(String id) {
-    _weights.removeWhere((w) => w.id == id);
+    _weights.removeWhere((w) => w.id == id && canEdit(w.petId));
     save();
   }
 
@@ -688,6 +860,7 @@ class HealthStore extends Repo {
   }
 
   void setTarget(String petId, double? minKg, double? maxKg) {
+    if (!canEdit(petId)) return;
     if (minKg == null || maxKg == null) {
       _targets.remove(petId);
     } else {
@@ -710,12 +883,13 @@ class HealthStore extends Repo {
   Medicine? medicineById(String? id) => medicines.where((m) => m.id == id).firstOrNull;
 
   void saveMedicine(Medicine m) {
+    if (!canEdit(m.petId)) return;
     if (!medicines.contains(m)) medicines.add(m);
     save();
   }
 
   void deleteMedicine(String id) {
-    medicines.removeWhere((m) => m.id == id);
+    medicines.removeWhere((m) => m.id == id && canEdit(m.petId));
     save();
   }
 
@@ -733,12 +907,14 @@ class HealthStore extends Repo {
       if (m.supply != null && m.supply! > 0) m.supply = m.supply! - 1;
     }
     save();
+    _tell(m.petId, 'dose', {'id': m.id, 'day': k, 'slot': undo ? g - 1 : g, if (undo) 'undo': true});
   }
 
   List<Vaccine> vaccinesFor(String petId) => vaccines.where((v) => v.petId == petId).toList()..sort((a, b) => a.due.compareTo(b.due));
   Vaccine? vaccineById(String? id) => vaccines.where((v) => v.id == id).firstOrNull;
 
   void saveVaccine(Vaccine v, {bool remind = false}) {
+    if (!canEdit(v.petId)) return;
     if (!vaccines.contains(v)) vaccines.add(v);
     if (remind) {
       final existing = reminders.where((r) => r.petId == v.petId && !r.archived && r.title.toLowerCase().startsWith(v.name.toLowerCase())).firstOrNull;
@@ -752,6 +928,7 @@ class HealthStore extends Repo {
   }
 
   void markVaccineGiven(Vaccine v) {
+    if (!canEdit(v.petId)) return;
     final gap = v.due.difference(v.given).inDays; // keep the vaccine's own interval (e.g. rabies every 3 years)
     v.given = _dateOnly(DateTime.now());
     v.due = v.given.add(Duration(days: gap >= 28 ? gap : 365));
@@ -763,7 +940,7 @@ class HealthStore extends Repo {
   }
 
   void deleteVaccine(String id) {
-    vaccines.removeWhere((v) => v.id == id);
+    vaccines.removeWhere((v) => v.id == id && canEdit(v.petId));
     save();
   }
 
@@ -771,12 +948,13 @@ class HealthStore extends Repo {
   HealthDoc? documentById(String? id) => documents.where((d) => d.id == id).firstOrNull;
 
   void saveDocument(HealthDoc d) {
+    if (!canEdit(d.petId)) return;
     if (!documents.contains(d)) documents.add(d);
     save();
   }
 
   void deleteDocument(String id) {
-    documents.removeWhere((d) => d.id == id);
+    documents.removeWhere((d) => d.id == id && canEdit(d.petId));
     save();
   }
 
@@ -817,56 +995,68 @@ class HealthStore extends Repo {
 
   // ---------------------------------------------------------------- persistence
 
+  /// Empties the account's own records. Shared pets' records stay (see [dropShared]).
   @override
   void clear() {
-    _care.clear();
-    _careDone.clear();
-    _logs.clear();
-    _weights.clear();
-    _events.clear();
-    _targets.clear();
-    medicines.clear();
-    vaccines.clear();
-    documents.clear();
-    reminders.clear();
+    bool own(String petId) => !_shared.contains(petId);
+    _care.removeWhere((k, _) => own(k));
+    _careDone.removeWhere((k, _) => own(k));
+    _targets.removeWhere((k, _) => own(k));
+    _logs.removeWhere((e) => own(e.petId));
+    _weights.removeWhere((e) => own(e.petId));
+    _events.removeWhere((e) => own(e.petId));
+    medicines.removeWhere((e) => own(e.petId));
+    vaccines.removeWhere((e) => own(e.petId));
+    documents.removeWhere((e) => own(e.petId));
+    reminders.removeWhere((e) => own(e.petId));
   }
 
+  /// The account's own records (shared pets are left out: they are saved by their owner).
   @override
-  Map<String, dynamic> toJson() {
+  Map<String, dynamic> toJson() => _dump((id) => !_shared.contains(id));
+
+  Map<String, dynamic> _dump(bool Function(String petId) keep) {
     // keep 90 days of care ticks
-    final keep = isoDate(DateTime.now().subtract(const Duration(days: 90)));
+    final old = isoDate(DateTime.now().subtract(const Duration(days: 90)));
     for (final m in _careDone.values) {
-      m.removeWhere((k, _) => k.compareTo(keep) < 0);
+      m.removeWhere((k, _) => k.compareTo(old) < 0);
     }
+    final since = DateTime.now().subtract(const Duration(days: 60));
     return {
-      'care': _care.map((k, v) => MapEntry(k, v.map((t) => t.toJson()).toList())),
-      'careDone': _careDone,
-      'logs': _logs.map((e) => e.toJson()).toList(),
-      'weights': _weights.map((e) => e.toJson()).toList(),
-      'events': _events.where((e) => e.at.isAfter(DateTime.now().subtract(const Duration(days: 60)))).map((e) => e.toJson()).toList(),
-      'targets': _targets,
-      'medicines': medicines.map((e) => e.toJson()).toList(),
-      'vaccines': vaccines.map((e) => e.toJson()).toList(),
-      'documents': documents.map((e) => e.toJson()).toList(),
-      'reminders': reminders.map((e) => e.toJson()).toList(),
+      'care': {for (final e in _care.entries) if (keep(e.key)) e.key: e.value.map((t) => t.toJson()).toList()},
+      'careDone': {for (final e in _careDone.entries) if (keep(e.key)) e.key: e.value},
+      'logs': [for (final e in _logs) if (keep(e.petId)) e.toJson()],
+      'weights': [for (final e in _weights) if (keep(e.petId)) e.toJson()],
+      'events': [for (final e in _events) if (keep(e.petId) && e.at.isAfter(since)) e.toJson()],
+      'targets': {for (final e in _targets.entries) if (keep(e.key)) e.key: e.value},
+      'medicines': [for (final e in medicines) if (keep(e.petId)) e.toJson()],
+      'vaccines': [for (final e in vaccines) if (keep(e.petId)) e.toJson()],
+      'documents': [for (final e in documents) if (keep(e.petId)) e.toJson()],
+      'reminders': [for (final e in reminders) if (keep(e.petId)) e.toJson()],
     };
   }
 
   @override
-  void fromJson(Map<String, dynamic> j) {
+  void fromJson(Map<String, dynamic> j) => _load(j, (id) => !_shared.contains(id));
+
+  void _load(Map<String, dynamic> j, bool Function(String petId) keep) {
     List<Map<String, dynamic>> list(String k) => ((j[k] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
-    ((j['care'] as Map?) ?? const {}).forEach((k, v) => _care['$k'] = (v as List).map((e) => CareTask.fromJson((e as Map).cast<String, dynamic>())).toList());
-    ((j['careDone'] as Map?) ?? const {}).forEach((pet, days) {
-      _careDone['$pet'] = (days as Map).map((d, ids) => MapEntry('$d', (ids as List).map((e) => '$e').toList()));
+    ((j['care'] as Map?) ?? const {}).forEach((k, v) {
+      if (keep('$k')) _care['$k'] = (v as List).map((e) => CareTask.fromJson((e as Map).cast<String, dynamic>())).toList();
     });
-    ((j['targets'] as Map?) ?? const {}).forEach((k, v) => _targets['$k'] = (v as List).map((e) => (e as num).toDouble()).toList());
-    _logs.addAll(list('logs').map(DailyLog.fromJson));
-    _weights.addAll(list('weights').map(WeightEntry.fromJson));
-    _events.addAll(list('events').map(CareEvent.fromJson));
-    medicines.addAll(list('medicines').map(Medicine.fromJson));
-    vaccines.addAll(list('vaccines').map(Vaccine.fromJson));
-    documents.addAll(list('documents').map(HealthDoc.fromJson));
-    reminders.addAll(list('reminders').map(Reminder.fromJson));
+    ((j['careDone'] as Map?) ?? const {}).forEach((pet, days) {
+      if (keep('$pet')) _careDone['$pet'] = (days as Map).map((d, ids) => MapEntry('$d', (ids as List).map((e) => '$e').toList()));
+    });
+    ((j['targets'] as Map?) ?? const {}).forEach((k, v) {
+      if (keep('$k')) _targets['$k'] = (v as List).map((e) => (e as num).toDouble()).toList();
+    });
+    _logs.addAll(list('logs').map(DailyLog.fromJson).where((e) => keep(e.petId)));
+    _weights.addAll(list('weights').map(WeightEntry.fromJson).where((e) => keep(e.petId)));
+    _events.addAll(list('events').map(CareEvent.fromJson).where((e) => keep(e.petId)));
+    medicines.addAll(list('medicines').map(Medicine.fromJson).where((e) => keep(e.petId)));
+    vaccines.addAll(list('vaccines').map(Vaccine.fromJson).where((e) => keep(e.petId)));
+    documents.addAll(list('documents').map(HealthDoc.fromJson).where((e) => keep(e.petId)));
+    reminders.addAll(list('reminders').map(Reminder.fromJson).where((e) => keep(e.petId)));
   }
 
   // ---------------------------------------------------------------- demo
