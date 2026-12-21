@@ -50,7 +50,27 @@ enum BillReader {
 
   static func readImage(_ path: String) -> [[String: Any]] {
     guard let image = UIImage(contentsOfFile: path), let cg = image.cgImage else { return [] }
-    return recognize(cg, orientation: cgOrientation(image.imageOrientation), page: 0)
+    let first = cgOrientation(image.imageOrientation)
+    var best = recognize(cg, orientation: first, page: 0)
+    // A bill photographed sideways or upside down (a saved or forwarded picture has no "this way up"):
+    // few prices come out, so read it turned the other ways too and keep the turn with clearly more prices.
+    var bestScore = prices(best)
+    if bestScore >= 3 { return best }
+    for o: CGImagePropertyOrientation in [.up, .right, .down, .left] where o != first {
+      let lines = recognize(cg, orientation: o, page: 0)
+      let score = prices(lines)
+      if score >= bestScore + 2 { best = lines; bestScore = score }
+    }
+    return best
+  }
+
+  /// How many read lines hold a price (12.50, 1,234.00, 12,50).
+  static func prices(_ lines: [[String: Any]]) -> Int {
+    let re = try! NSRegularExpression(pattern: "\\d[.,]\\d{2}(?!\\d)")
+    return lines.filter { l in
+      guard let t = l["text"] as? String else { return false }
+      return re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil
+    }.count
   }
 
   static func readPdf(_ path: String) -> [[String: Any]] {

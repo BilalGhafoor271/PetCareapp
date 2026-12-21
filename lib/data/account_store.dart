@@ -20,6 +20,9 @@ class AccountStore extends Repo {
   bool notifyReminders = true;
   bool notifyDailyCheckIn = true;
   String checkInTime = '19:00';
+  String reminderTime = '09:00'; // reminders, vaccines and medicines without a set time
+  bool quietHours = true; // no notifications in this window (medicine doses still come)
+  String quietFrom = '22:00', quietTo = '07:00';
   bool notifyCommunity = true;
   bool notifyCare = true; // at each time on the daily care list, ask if it's done
   // walk check: when you come home after a walk, ask if the dog came too (location + motion, on this phone only)
@@ -66,6 +69,10 @@ class AccountStore extends Repo {
     walkCheck = false;
     homeLat = homeLng = null;
     checkInTime = '19:00';
+    reminderTime = '09:00';
+    quietHours = true;
+    quietFrom = '22:00';
+    quietTo = '07:00';
     shareWithFamily = true;
     helpers = [];
     loggedBy = '';
@@ -88,6 +95,10 @@ class AccountStore extends Repo {
     'notifyReminders': notifyReminders,
     'notifyDailyCheckIn': notifyDailyCheckIn,
     'checkInTime': checkInTime,
+    'reminderTime': reminderTime,
+    'quietHours': quietHours,
+    'quietFrom': quietFrom,
+    'quietTo': quietTo,
     'notifyCommunity': notifyCommunity,
     'notifyCare': notifyCare,
     'walkCheck': walkCheck,
@@ -116,6 +127,10 @@ class AccountStore extends Repo {
     notifyReminders = j['notifyReminders'] ?? true;
     notifyDailyCheckIn = j['notifyDailyCheckIn'] ?? true;
     checkInTime = j['checkInTime'] ?? '19:00';
+    reminderTime = j['reminderTime'] ?? '09:00';
+    quietHours = j['quietHours'] ?? true;
+    quietFrom = j['quietFrom'] ?? '22:00';
+    quietTo = j['quietTo'] ?? '07:00';
     notifyCommunity = j['notifyCommunity'] ?? true;
     notifyCare = j['notifyCare'] ?? true;
     walkCheck = j['walkCheck'] ?? false;

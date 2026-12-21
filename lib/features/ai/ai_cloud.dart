@@ -18,7 +18,7 @@ class AiCloudError implements Exception {
   String toString() => 'AiCloudError($problem)';
 }
 
-/// Claude's answer: the text, plus what the app shows around it.
+/// The AI's answer: the text, plus what the app shows around it.
 class AiCloudReply {
   AiCloudReply({required this.text, this.urgency, this.chips = const [], this.actions = const [], this.remember = const [], this.left});
   final String text;
@@ -29,7 +29,7 @@ class AiCloudReply {
   final int? left; // messages left today
 }
 
-/// Ask Petlee online: Claude Haiku through the `ask-petlee` Edge Function (the key stays on the
+/// Ask Petlee online: the AI model (GLM 5.3 Flash, DeepSeek as fallback, via OpenRouter) through the `ask-petlee` Edge Function (the key stays on the
 /// server). The answer streams in; [onText] gets the text so far each time more arrives.
 class AiCloud {
   AiCloud(this.db);
@@ -63,18 +63,18 @@ class AiCloud {
         {'role': 'user', 'content': question},
       ];
 
-  // an earlier answer (text plus its steps), cleaned so Claude doesn't copy old SOS or vet lines
+  // an earlier answer (text plus its steps), cleaned so the AI doesn't copy old SOS or vet lines
   static String _plain(ChatMsg m) {
     final t = [m.text, for (final (i, s) in m.bullets.indexed) '${i + 1}. $s'].join('\n');
     return m.fromAi ? tidy(t) : t;
   }
 
-  static final _sos = RegExp(r'\bSOS\b|emergency button|button in the app|in the app now|helpline|\b(get|seek|find|arrange)\b[^.]{0,25}\b(help|care|treatment)\b|urgent (help|care|attention)|(emergency|immediate|urgent|medical) (help|care|treatment)|hospital|clinic|be seen|professional|poison[- ]control|poison line|directed you', caseSensitive: false);
+  static final _sos = RegExp(r'\bSOS\b|emergency button|button in the app|in the app now|helpline|\b(get|seek|find|arrang\w*)\b[^.]{0,25}\b(help|care|treatment)\b|hands-on care|\bgo now\b|urgent (help|care|attention)|(emergency|immediate|urgent|medical) (help|care|treatment)|hospital|clinic|be seen|professional|poison[- ]control|poison line|directed you', caseSensitive: false);
   // an empty "Medicine: none needed" line on a general question
   static final _noMedicine = RegExp(r'^\W*medicine:?\W*(none|no medicine|not)\b[^.]*\b(needed|required|necessary)\b', caseSensitive: false);
   static final _item = RegExp(r'^(\s*)(\d+)([.)])(\s+)');
 
-  /// Claude's text without lines that send the owner to a vet or to the SOS button (the app gives
+  /// The AI's text without lines that send the owner to a vet or to the SOS button (the app gives
   /// first aid and home care; it shows its own buttons). Numbered steps are renumbered after.
   static String tidy(String text) {
     bool banned(String x) => mentionsVet(x) || _sos.hasMatch(x) || _noMedicine.hasMatch(x);
@@ -122,9 +122,12 @@ class AiCloud {
           return '${m.group(1)}$n${m.group(3)}${m.group(4)}${l.substring(m.end)}';
         }(),
     ];
-    final t = out.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
-    return t.isEmpty ? text.trim() : t;
+    final t = _plainDashes(out.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim());
+    return t.isEmpty ? _plainDashes(text.trim()) : t;
   }
+
+  // a long dash between words reads as a pause: a comma is easier to read ("sweet potato, gentle on ...")
+  static String _plainDashes(String t) => t.replaceAll(RegExp(r'\s+[—–]\s+|(?<=\w)—(?=\w)'), ', ');
 
   Future<AiCloudReply> ask({required String record, required List<Map<String, String>> turns, required void Function(String soFar) onText}) async {
     final f = fake;
@@ -178,7 +181,7 @@ class AiCloud {
     }
   }
 
-  /// Turns Claude's text and meta line into a reply ([actionFor] keeps only known buttons).
+  /// Turns the AI's text and meta line into a reply ([actionFor] keeps only known buttons).
   static AiCloudReply reply(String text, Map<String, dynamic>? meta, {int? left}) {
     List<String> strings(Object? v, int max, int len) =>
         [for (final x in (v is List ? v : const [])) if (x is String && x.trim().isNotEmpty) x.trim().length > len ? x.trim().substring(0, len) : x.trim()].take(max).toList();
@@ -193,7 +196,7 @@ class AiCloud {
     );
   }
 
-  /// An app button from Claude's action id (unknown ids are dropped).
+  /// An app button from the AI's action id (unknown ids are dropped).
   static ChatAction? actionFor(String id) {
     if (id.startsWith('guide:')) {
       final g = id.substring(6);

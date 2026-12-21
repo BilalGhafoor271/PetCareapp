@@ -14,6 +14,7 @@ import '../../core/icons/line_icons.dart';
 import '../../core/routes.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/app_services.dart';
+import '../account/screens/family_screen.dart' show ShareInvitesCard;
 import '../../data/pets_store.dart';
 import '../../shell/main_shell.dart';
 import 'home_scene.dart';
@@ -149,6 +150,7 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
         const SizedBox(height: 4),
         Text('${pet.name} is $status', style: PPText.d2.copyWith(color: c.ink)),
         const SizedBox(height: 16),
+        if (app.sharing.invites.isNotEmpty) const PPEnter(child: ShareInvitesCard()),
         PPEnter(index: 0, child: _hero(app, pet, wellness)),
         const SizedBox(height: 10),
         PPEnter(index: 1, child: _care(app, pet)),
@@ -210,7 +212,7 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
             PPListRow(
               leading: PetAvatar(spec: p.avatar, photo: p.photoPath, size: 42, background: petTint(p.species, name: p.name, chosen: p.photoBg), animate: false, label: p.name),
               title: p.name,
-              subtitle: '${p.breed.isEmpty ? p.speciesLabel : p.breed} · ${p.ageLabel}',
+              subtitle: '${p.isShared ? '${p.sharedBy}’s pet · ' : ''}${p.breed.isEmpty ? p.speciesLabel : p.breed}${p.ageLabel.isEmpty ? '' : ' · ${p.ageLabel}'}',
               trailing: p.id == app.pets.active?.id ? PPIcon(PPIcons.check, color: c.ink) : null,
               onTap: () {
                 app.pets.select(p.id);

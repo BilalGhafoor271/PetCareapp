@@ -109,8 +109,9 @@ class _BillScreenState extends State<BillScreen> {
   Future<void> _read(String path, {required bool photo}) async {
     setState(() => _reading = true);
     final lines = await BillReader.read(path);
+    final model = await BillReader.model();
     if (!mounted) return;
-    final r = BillExplainer.fromLines(lines);
+    final r = BillExplainer.fromLines(lines, model: model);
     setState(() {
       _reading = false;
       _photo = photo ? path : null;
@@ -282,6 +283,8 @@ class _BillScreenState extends State<BillScreen> {
             PPNotice('', kind: PPNoticeKind.amber, icon: PPIcons.alert, child: _rich('The lines add up to the total.', ' But ${twice.length == 1 ? '“${twice.first}” is' : '${twice.length} lines are'} on the bill twice. Ask if that is right.', c.amber))
           else if (adds == false)
             PPNotice('', kind: PPNoticeKind.amber, icon: PPIcons.alert, child: _rich("The lines don't add up to the total.", ' Some lines may have been read wrongly, so check them against the paper bill.', c.amber))
+          else if (r.total != null)
+            PPNotice('', kind: PPNoticeKind.amber, icon: PPIcons.alert, child: _rich("We couldn't read the lines.", ' Check the total against the paper bill, or try again with the bill flat, the right way up and in good light.', c.amber))
           else
             const PPNotice("We couldn't find a total on the bill, so this is the lines added up.", kind: PPNoticeKind.plain, icon: PPIcons.info),
         ]),

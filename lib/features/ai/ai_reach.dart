@@ -1,7 +1,7 @@
 import '../../data/app_services.dart';
 import 'ai_cloud.dart';
 
-/// Whether Ask Petlee (Claude, via the ask-petlee Edge Function) can be reached right now.
+/// Whether Ask Petlee (the AI, via the ask-petlee Edge Function) can be reached right now.
 bool aiReachable(AppServices app) => (app.cloud != null && app.chats.online) || AiCloud.faked;
 
 /// What to tell the owner when Ask Petlee can't answer. SOS and First aid always work offline.

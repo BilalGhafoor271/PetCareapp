@@ -43,7 +43,7 @@ class CareTasksScreen extends StatelessWidget {
       title: 'Daily care',
       subtitle: 'For ${pet.name}',
       gap: 0,
-      bottom: PPButton('Add a task', icon: PPIcons.plus, onTap: () => _showTaskSheet(context, pet)),
+      bottom: pet.isShared ? null : PPButton('Add a task', icon: PPIcons.plus, onTap: () => _showTaskSheet(context, pet)),
       children: [
         if (context.app.pets.pets.length > 1) ...[const HealthPetSwitcher(), const Gap(6)],
         const Gap(10),
@@ -105,7 +105,7 @@ class CareTasksScreen extends StatelessWidget {
                       icon: t.icon,
                       title: t.label,
                       subtitle: t.time == null ? 'Any time' : fmtHm(t.time),
-                      onTap: () => _showTaskSheet(context, pet, task: t),
+                      onTap: pet.isShared ? null : () => _showTaskSheet(context, pet, task: t),
                       trailing: ReorderableDragStartListener(
                         index: i,
                         child: Semantics(
@@ -123,7 +123,7 @@ class CareTasksScreen extends StatelessWidget {
         const Gap(12),
         Text('Everyone in the family sees this list, so nothing is done twice or missed.', style: PPText.xs.copyWith(color: c.muted)),
         const Gap(12),
-        PPButton('Reset to the usual list', kind: PPButtonKind.outline, height: 44, onTap: () async {
+        if (!pet.isShared) PPButton('Reset to the usual list', kind: PPButtonKind.outline, height: 44, onTap: () async {
           final ok = await confirmPP(context, title: 'Reset the list?', message: 'This puts back the usual tasks for a ${pet.speciesLabel.toLowerCase()}.', confirm: 'Reset');
           if (ok && context.mounted) {
             context.appRead.health.resetCare(pet);

@@ -65,7 +65,7 @@ class ChatMsg {
   final String? urgency; // when the reply came from a symptom check
   final Map<String, dynamic>? triage; // TriageResult.toJson() for "See full check"
 
-  /// A "new conversation" divider: Claude only sees the messages after the last one.
+  /// A "new conversation" divider: the AI only sees the messages after the last one.
   bool get isTopic => id.startsWith('topic');
   static ChatMsg topic() => ChatMsg(id: newId('topic'), fromAi: false, text: '', date: DateTime.now());
 
@@ -88,7 +88,7 @@ class ChatMsg {
 }
 
 /// AI data: saved checks + triage results, chat conversations and remembered facts, all per pet.
-/// Kept on the device (checks and answers come from Ask Petlee: Claude via the ask-petlee Edge Function).
+/// Kept on the device (checks and answers come from Ask Petlee: the AI via the ask-petlee Edge Function).
 class AiStore extends Repo {
   @override
   String get storeKey => 'ai';

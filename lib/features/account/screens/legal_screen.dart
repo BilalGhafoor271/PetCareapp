@@ -12,7 +12,7 @@ class LegalScreen extends StatelessWidget {
   /// Older lines are rewritten to the current copy.
   static String _localise(String line) {
     if (line.contains('AI provider') || line.contains('Ollama')) {
-      return "Ask Petlee and symptom checks send your question and your pet's record (profile, health logs, check-ins, past checks) to our AI service, Claude by Anthropic, to answer. Photos are not sent.";
+      return "Ask Petlee and symptom checks send your question and your pet's record (profile, health logs, check-ins, past checks) to our AI service (Z.ai GLM 5.3 Flash, with DeepSeek as a backup, through OpenRouter) to answer. They are not used to train AI. Photos are not sent.";
     }
     if (line.startsWith('We keep your email') && !line.contains('on this phone')) return 'We keep your email, pets, health logs, bills, chats, reminders and settings — on this phone only.';
     if (line.contains('browser') || line == 'Everything is saved only on this phone.') return 'Nothing is sold or shared. There is nothing on a server to sell.';

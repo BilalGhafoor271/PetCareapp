@@ -56,7 +56,7 @@ class _StudioScreenState extends State<StudioScreen> {
     _pickDefault();
     final lib = StickerLibrary.instance;
     lib.addListener(_avatarsChanged);
-    if (!lib.ready) lib.refresh(); // not all downloaded yet, or it failed: try now
+    if (!lib.ready) lib.refresh(first: _pet?.species); // not all downloaded yet, or it failed: try now (this pet's kind first)
   }
 
   // before the avatars arrive there is nothing to pick; once they do, start on the pet's own
@@ -172,9 +172,10 @@ class _StudioScreenState extends State<StudioScreen> {
     if (p == null) return const SizedBox.shrink();
     final lib = StickerLibrary.instance;
     final list = stickersFor(p.species);
-    if (list.isEmpty || !lib.ready) {
-      // the avatars are still downloading (or could not be): they are shown once all are here
-      final failed = !lib.busy && !lib.ready;
+    if (list.isEmpty) {
+      // the list itself is still downloading (or could not be); once it's here the avatars show
+      // straight away and fill in one by one
+      final failed = !lib.busy;
       return SizedBox(
         key: const ValueKey('avatar'),
         height: 236,
@@ -205,6 +206,7 @@ class _StudioScreenState extends State<StudioScreen> {
               onTap: () {
                 HapticFeedback.selectionClick();
                 setState(() => _sticker = s.path);
+                if (lib.stateOf(s.id) != StickerState.ready) lib.fetch(s.id); // this one first
               },
               selected: on,
               semanticLabel: s.label,
@@ -218,7 +220,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 child: ClipOval(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-                    child: StickerImage(s.id, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: 200),
+                    child: StickerImage(s.id, fit: BoxFit.contain, alignment: Alignment.bottomCenter, cacheWidth: 200, progress: true),
                   ),
                 ),
               ),
@@ -227,8 +229,16 @@ class _StudioScreenState extends State<StudioScreen> {
         ),
       ),
       const SizedBox(height: 8),
-      Text(chosen == null ? 'Tap an avatar for $_name.' : chosen.label,
-          textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
+      if (!lib.ready && !lib.busy)
+        // some could not be downloaded: a quiet line with a retry, the rest stay usable
+        PPTap(
+          onTap: () => lib.refresh(first: p.species),
+          semanticLabel: 'Try downloading the avatars again',
+          child: Text('Some avatars didn’t download. Tap to try again.', textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
+        )
+      else
+        Text(chosen == null ? 'Tap an avatar for $_name.' : (lib.stateOf(chosen.id) == StickerState.ready ? chosen.label : '${chosen.label} · downloading…'),
+            textAlign: TextAlign.center, style: PPText.xs.copyWith(color: c.muted)),
     ]);
   }
 

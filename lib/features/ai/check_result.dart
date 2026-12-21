@@ -26,7 +26,7 @@ class TriageCause {
   Map<String, dynamic> toJson() => {'name': name, 'why': why, 'urgency': urgency};
 }
 
-/// The result of a symptom check, written by Claude (Ask Petlee's check mode) and saved to
+/// The result of a symptom check, written by the AI (Ask Petlee's check mode) and saved to
 /// Recent checks. Older checks saved by the earlier on-device engine still open (their causes
 /// come back from `possibleCauses`).
 class TriageResult {

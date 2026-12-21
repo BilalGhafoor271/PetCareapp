@@ -1,12 +1,15 @@
 import '../../data/app_services.dart';
 import '../../data/pets_store.dart';
 import '../health/health_store.dart';
+import 'ai_cloud.dart';
 
-/// Everything Petlee knows about one pet, as short plain text for Ask Petlee (Claude): profile,
-/// medicines, vaccines, reminders, weight, check-ins, care, earlier checks and remembered facts.
+/// Everything Petlee knows about one pet, as short plain text for Ask Petlee (the AI): profile,
+/// medicines (with what they were for and how they worked), vaccines, reminders, weight, check-ins,
+/// earlier health problems, care, earlier checks and chats, documents and remembered facts. The past
+/// lets the AI see when the same problem happened before and what helped then.
 ///
 /// The same data always gives the same text (fixed order, dates without times where possible), so
-/// Claude can reuse it from its cache between messages. Each list is capped so the record stays small.
+/// the AI provider can reuse it from its cache between messages. Each list is capped so the record stays small.
 String petRecord(AppServices app, Pet pet, {DateTime? now}) {
   final today = now ?? DateTime.now();
   final h = app.health;
@@ -49,8 +52,10 @@ String petRecord(AppServices app, Pet pet, {DateTime? now}) {
           ', since ${d(m.start)}${m.end == null ? '' : ', until ${d(m.end!)}'}${m.supply == null ? '' : ', ${m.supply} doses left'}'
           '${m.notes.trim().isEmpty ? '' : ' (${m.notes.trim()})'}',
   ]);
-  section('Medicines before', [
-    for (final m in meds.where((m) => !m.active).take(5)) '${m.name}: ${d(m.start)} to ${m.end == null ? '?' : d(m.end!)}',
+  section('Medicines before (newest first; notes say what each was for and how it worked)', [
+    for (final m in (meds.where((m) => !m.active).toList()..sort((a, b) => b.start.compareTo(a.start))).take(20))
+      '${m.name}: ${d(m.start)} to ${m.end == null ? '?' : d(m.end!)}'
+          '${m.notes.trim().isEmpty ? '' : ' (${_cut(m.notes.trim(), 160)})'}',
   ]);
 
   // vaccines and reminders
@@ -79,6 +84,13 @@ String petRecord(AppServices app, Pet pet, {DateTime? now}) {
           '${l.bcs == null ? '' : ', body condition ${l.bcs}/5'}${(l.note ?? '').trim().isEmpty ? '' : '. Note: ${l.note!.trim()}'}',
   ]);
 
+  // health problems before the last two weeks, up to two years back
+  final longAgo = DateTime(today.year - 2, today.month, today.day);
+  section('Earlier health problems from check-ins (newest first)', [
+    for (final l in h.logs(pet.id).where((l) => l.date.isBefore(since) && !l.date.isBefore(longAgo)).where((l) => l.flags.isNotEmpty || (l.note ?? '').trim().isNotEmpty).take(30))
+      '${d(l.date)}: ${l.flags.isEmpty ? 'note' : l.flags.join(', ')}${(l.note ?? '').trim().isEmpty ? '' : '. Note: ${_cut(l.note!.trim(), 120)}'}',
+  ]);
+
   // care (what was done when, and the daily routine)
   final tasks = h.careTasks(pet.id);
   section('Daily care routine', [
@@ -92,10 +104,17 @@ String petRecord(AppServices app, Pet pet, {DateTime? now}) {
 
   // earlier checks in the app
   section('Earlier checks in Petlee (newest first)', [
-    for (final c in app.ai.history(pet.id).take(8)) '${d(c.date)} ${c.kindLabel}: ${c.title} (urgency: ${c.urgency})${c.summary.isEmpty ? '' : ' - ${_cut(c.summary, 160)}'}',
+    for (final c in app.ai.history(pet.id).take(15)) '${d(c.date)} ${c.kindLabel}: ${c.title} (urgency: ${c.urgency})${c.summary.isEmpty ? '' : ' - ${_cut(c.summary, 160)}'}',
+  ]);
+  // what the owner asked in earlier Ask Petlee chats (the chat open now is sent separately)
+  final chat = app.ai.messages(pet.id);
+  final earlier = chat.sublist(0, chat.length - AiCloud.currentTopic(chat, now: now).length);
+  section('Earlier Ask Petlee chats, owner\'s messages (newest first)', [
+    for (final m in earlier.reversed.where((m) => !m.fromAi && !m.isTopic && m.text.trim().isNotEmpty).take(15)) '${d(m.date)}: ${_cut(m.text.trim().replaceAll('\n', ' '), 140)}',
   ]);
   section('Health documents', [
-    for (final doc in h.documents.where((x) => x.petId == pet.id).take(10)) '${d(doc.date)}: ${doc.title}${doc.note.trim().isEmpty ? '' : ' - ${_cut(doc.note.trim(), 160)}'}',
+    for (final doc in (h.documents.where((x) => x.petId == pet.id).toList()..sort((a, b) => b.date.compareTo(a.date))).take(15))
+      '${d(doc.date)}: ${doc.title}${doc.note.trim().isEmpty ? '' : ' - ${_cut(doc.note.trim(), 300)}'}',
   ]);
 
   // things the owner told Petlee before (only with AI memory on)

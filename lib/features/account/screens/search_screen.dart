@@ -49,7 +49,7 @@ class _SearchScreenState extends State<SearchScreen> {
     ('Messages', 'messages chat inbox', Routes.messages, PPIcons.chat),
     ('Notifications', 'notifications inbox alerts', Routes.inbox, PPIcons.bell),
     ('Settings', 'settings profile account theme dark', Routes.settings, PPIcons.sliders),
-    ('Family and helpers', 'family helpers share partner sitter', Routes.family, PPIcons.users),
+    ('Family and carers', 'family helpers carers share invite partner sitter', Routes.family, PPIcons.users),
     ('Reminders and notifications', 'notifications reminders time', Routes.notifications, PPIcons.bell),
     ('Petlee AI', 'ai memory photos privacy', Routes.aiSettings, PPIcons.ask),
     ('Units and region', 'region currency country units kg lb', Routes.region, PPIcons.globe),

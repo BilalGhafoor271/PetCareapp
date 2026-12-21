@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent, SignOutReason;
 
 import '../core/avatar/avatar_catalog.dart';
 import '../features/ai/ai_store.dart';
@@ -22,6 +23,7 @@ import 'content.dart';
 import 'pets_store.dart';
 import '../services/walk_watch.dart';
 import 'repo.dart';
+import 'sharing.dart';
 
 /// Holds every data store and the signed-in account. Get it in widgets with `context.app`
 /// (rebuilds when any store changes) or `context.appRead` (no rebuild, for callbacks).
@@ -40,6 +42,9 @@ class AppServices {
 
   /// Communities, groups and direct messages (online accounts only).
   final chats = ChatHub();
+
+  /// Family and carers: pets shared with other members, and theirs shared with this account.
+  final sharing = SharingStore();
 
   /// Order matters for seeding: account and pets first.
   List<Repo> get stores => [account, pets, health, money, community, ai];
@@ -68,6 +73,7 @@ class AppServices {
     // log in again once, which creates it and copies the data up.
     // The demo account (sample data) is only for tests: the real app signs out of it.
     if (c != null && signedIn && (isDemo || c.email != currentAccount)) {
+      if (!isDemo) loginEnded.value = currentAccount;
       currentAccount = '';
       await prefs.remove('pp:current');
     }
@@ -83,12 +89,29 @@ class AppServices {
   void _watchLogin() {
     final c = cloud;
     if (c == null) return;
-    c.client.auth.onAuthStateChange.listen((_) {
+    c.client.auth.onAuthStateChange.listen((s) {
+      // the online login ended by itself (its token was refused, e.g. an old one restored from a
+      // backup): everything online would fail as "no internet". Go to Log in, email filled in.
+      if (s.event == AuthChangeEvent.signedOut && s.signOutReason != SignOutReason.userInitiated && signedIn && !isDemo) {
+        unawaited(_loginHasEnded());
+        return;
+      }
       if (signedIn && !isDemo && c.user != null && !chats.online) {
         chats.bind(c.client);
         unawaited(saveChatProfile());
       }
     }, onError: (_) {});
+  }
+
+  /// The email of an account whose online login ended by itself; the login screen says so.
+  final loginEnded = ValueNotifier<String?>(null);
+
+  Future<void> _loginHasEnded() async {
+    final email = currentAccount;
+    currentAccount = '';
+    await prefs.remove('pp:current');
+    loginEnded.value = email;
+    await _attachAll();
   }
 
   /// Chats say "not connected" while the user is signed in on the phone: try to get the online
@@ -114,7 +137,12 @@ class AppServices {
     final c = cloud;
     if (c == null) return;
     final lib = StickerLibrary.instance;
-    lib.connect(list: c.fetchAvatars, download: c.downloadAvatar);
+    // AVATAR_SLOW=true (a demo build only): each picture takes a moment longer, to watch them arrive
+    const slow = bool.fromEnvironment('AVATAR_SLOW');
+    lib.connect(
+      list: c.fetchAvatars,
+      download: slow ? (f) => Future.delayed(const Duration(milliseconds: 1500), () => c.downloadAvatar(f)) : c.downloadAvatar,
+    );
     lib.addListener(pets.fitStickers);
     unawaited(lib.refresh());
   }
@@ -132,12 +160,14 @@ class AppServices {
   }
 
   Future<void> _attachAll() async {
+    if (signedIn) loginEnded.value = null;
     cloud?.unbind();
     for (final s in stores) {
       await s.attach(prefs, currentAccount.isEmpty ? 'guest' : currentAccount);
     }
     await _relinkPetPhotos();
     final online = signedIn && !isDemo ? cloud : null;
+    await sharing.attach(prefs, currentAccount.isEmpty ? 'guest' : currentAccount, online == null ? null : SupabaseSharing(online.client), pets, health);
     community.remote = online;
     LostPhotoCache.instance.download = online?.downloadLostPhoto;
     chats.bind(online?.client);
@@ -149,6 +179,7 @@ class AppServices {
             unawaited(community.refreshLost());
             unawaited(community.refreshBreeding());
             unawaited(chats.refresh());
+            unawaited(sharing.refresh());
           };
   }
 
@@ -414,7 +445,7 @@ class AppServices {
 
 /// Makes [AppServices] available to the widget tree and rebuilds dependents when any store changes.
 class AppScope extends InheritedNotifier<Listenable> {
-  AppScope({super.key, required this.services, required super.child}) : super(notifier: Listenable.merge([...services.stores, services.opening, services.chats, services.petSkipped]));
+  AppScope({super.key, required this.services, required super.child}) : super(notifier: Listenable.merge([...services.stores, services.sharing, services.opening, services.chats, services.petSkipped, services.loginEnded]));
   final AppServices services;
 
   static AppServices of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.services;

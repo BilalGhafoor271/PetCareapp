@@ -25,6 +25,14 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _errorOnLogin = false; // the message is about the email or username (else the password)
 
   @override
+  void initState() {
+    super.initState();
+    // the online login ended by itself: fill in the email (the screen says why below)
+    final ended = context.appRead.loginEnded.value;
+    if (ended != null) _email.text = ended;
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -81,7 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'The gang missed you.',
+              context.app.loginEnded.value != null ? 'Your login ended on this phone. Log in again: your pets and records are safe.' : 'The gang missed you.',
               textAlign: TextAlign.center,
               style: PPText.p.copyWith(color: c.ink2),
             ),

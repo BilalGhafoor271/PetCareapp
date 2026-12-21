@@ -7,7 +7,7 @@ import '../../../data/app_services.dart';
 import '../check_result.dart';
 import '../widgets/ai_widgets.dart';
 
-/// Result of a symptom check (written by Claude from the pet's record): first aid and home care.
+/// Result of a symptom check (written by the AI from the pet's record): first aid and home care.
 /// Args: TriageResult (new check, saved to history) or String savedCheckId.
 class TriageScreen extends StatefulWidget {
   const TriageScreen({super.key, this.result});
@@ -50,7 +50,7 @@ class _TriageScreenState extends State<TriageScreen> {
     final guides = [for (final id in r.guideIds) ?app.content.guide(id)];
     final arg = widget.result ?? ModalRoute.of(context)?.settings.arguments;
     final when = (arg is String ? app.ai.check(arg)?.date : null) ?? _now;
-    // "Do this now": Claude's steps, or the first-aid guide's first steps if it gave none
+    // "Do this now": the AI's steps, or the first-aid guide's first steps if it gave none
     final now = r.now.isNotEmpty || guides.isEmpty ? r.now : (guides.first['steps'] as List).cast<String>().take(3).toList();
     final watch = r.goNowIf.take(4).toList();
     final headline = r.headline.endsWith('.') || r.headline.endsWith('!') ? r.headline : '${r.headline}.';

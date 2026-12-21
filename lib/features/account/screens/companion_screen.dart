@@ -34,6 +34,8 @@ class _CompanionScreenState extends State<CompanionScreen> {
     if (!lib.ready) lib.refresh(); // not all downloaded yet, or it failed: try now
   }
 
+  bool _here(PetSticker s) => StickerLibrary.instance.stateOf(s.id, withRig: true) == StickerState.ready;
+
   void _turn(bool on) {
     HapticFeedback.selectionClick();
     context.appRead.account.set((a) => a.companion = on);
@@ -41,6 +43,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
 
   void _pick(PetSticker s) {
     HapticFeedback.selectionClick();
+    if (!_here(s)) StickerLibrary.instance.fetch(s.id); // this one first
     context.appRead.account.set((a) {
       a.companionId = s.id;
       a.companion = true;
@@ -84,9 +87,11 @@ class _CompanionScreenState extends State<CompanionScreen> {
                   Center(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 6),
-                      child: shown == null || !lib.ready
+                      child: shown == null
                           ? _waiting(context, lib)
-                          : CompanionPreview(shown, key: ValueKey(shown.id), size: 176, walking: a.companion, ground: const Color(0x33000000)),
+                          : !_here(shown)
+                              ? SizedBox(width: 150, height: 150, child: StickerImage(shown.id, progress: true))
+                              : CompanionPreview(shown, key: ValueKey(shown.id), size: 176, walking: a.companion, ground: const Color(0x33000000)),
                     ),
                   ),
                   Positioned(
@@ -127,13 +132,13 @@ class _CompanionScreenState extends State<CompanionScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                 Expanded(child: Text('Choose a companion', style: PPText.h3.copyWith(color: c.ink))),
-                if (list.isNotEmpty && lib.ready) Text('${list.length}', style: PPText.xs.copyWith(color: c.muted)),
+                if (list.isNotEmpty) Text('${list.length}', style: PPText.xs.copyWith(color: c.muted)),
               ]),
             ),
             const SizedBox(height: 12),
             PPEnter(
               index: 2,
-              child: list.isEmpty || !lib.ready
+              child: list.isEmpty
                   ? PPCard(child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 120), child: Center(child: _waiting(context, lib))))
                   : GridView.count(
                       crossAxisCount: 2,
@@ -172,7 +177,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
           boxShadow: chosen ? [BoxShadow(color: c.ground, spreadRadius: 2), BoxShadow(color: c.ink, spreadRadius: 4)] : [BoxShadow(color: c.line2, spreadRadius: 1)],
         ),
         child: Column(children: [
-          Expanded(child: FittedBox(child: CompanionPreview(s, size: 120))),
+          Expanded(child: _here(s) ? FittedBox(child: CompanionPreview(s, size: 120)) : StickerImage(s.id, progress: true)),
           const SizedBox(height: 4),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             if (chosen) ...[PPIcon(PPIcons.check, size: 16, color: c.ink), const SizedBox(width: 4)],
@@ -187,7 +192,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
   // the list is still downloading, or could not be
   Widget _waiting(BuildContext context, StickerLibrary lib) {
     final c = context.pp;
-    final none = lib.ready; // everything is here, and none has a companion
+    final none = lib.all.isNotEmpty; // the list is here, and none has a companion
     final failed = !lib.busy && !none;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       if (!failed && !none) const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3)),

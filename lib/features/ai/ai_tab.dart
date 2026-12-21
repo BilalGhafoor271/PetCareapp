@@ -18,7 +18,7 @@ import '../../core/icons/line_icons.dart';
 /// Pop-up curve for the ask bar and the cards.
 const _kEase = Cubic(0.22, 1, 0.36, 1);
 
-/// Petlee AI tab ("Ask"): one assistant. A yolk card that opens Ask Petlee (the chat, Claude with
+/// Petlee AI tab ("Ask"): one assistant. A yolk card that opens Ask Petlee (the chat, the AI with
 /// the pet's record), three round shortcuts (Body map, First aid, Emergency), past checks, ready
 /// questions, and an "Ask about Milo" bar fixed above the tab bar. First aid and SOS work offline.
 ///
@@ -558,8 +558,9 @@ class _AskBarState extends State<_AskBar> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final c = context.pp;
-    // sits 92 pt above the bottom (tab bar 66 + margins)
-    final bottom = 92 + MediaQuery.paddingOf(context).bottom * .6;
+    // a 12 pt gap above the tab bar (which sits 26 + 30% of the safe area up, 66 tall) on every
+    // phone: Android with buttons has no bottom safe area, so it can't come from that
+    final bottom = 26 + 66 + 12 + MediaQuery.paddingOf(context).bottom * .3;
     final hint = 'Ask about ${widget.name}';
     return Container(
       padding: EdgeInsets.fromLTRB(16, 28, 16, bottom),

@@ -50,6 +50,9 @@ class PetSticker {
   }
 }
 
+/// Where an avatar's picture is: on the phone, downloading now, waiting its turn, or the last try failed.
+enum StickerState { ready, downloading, waiting, failed }
+
 /// Downloads the avatar list and pictures (from the online project) and keeps them on the phone.
 class StickerLibrary extends ChangeNotifier {
   StickerLibrary._();
@@ -140,9 +143,10 @@ class StickerLibrary extends ChangeNotifier {
 
   /// Gets the newest list, then every avatar picture and companion not on the phone yet. Safe to
   /// call often.
-  Future<void> refresh() => _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+  /// [first]: a species whose avatars come before the others (the picker that is open).
+  Future<void> refresh({String? first}) => _refreshing ??= _refresh(first).whenComplete(() => _refreshing = null);
 
-  Future<void> _refresh() async {
+  Future<void> _refresh(String? first) async {
     final get = _list;
     if (get == null) return;
     busy = true;
@@ -161,7 +165,8 @@ class StickerLibrary extends ChangeNotifier {
       // a few at a time
       // pictures first (the avatar picker needs them), then the companions; a few at a time, and
       // each missing file gets a second try
-      final files = [for (final s in _all) s.file, for (final s in _all) if (s.rig != null) s.rig!.atlas];
+      final order = [..._all.where((s) => s.species == first), ..._all.where((s) => s.species != first)];
+      final files = [for (final s in order) s.file, for (final s in order) if (s.rig != null) s.rig!.atlas];
       for (var round = 0; round < 2; round++) {
         final missing = [for (final f in files) if (_onPhone(f) == null) f];
         if (missing.isEmpty) break;
@@ -195,6 +200,28 @@ class StickerLibrary extends ChangeNotifier {
     return atlas == null ? null : _onPhone(atlas);
   }
 
+  /// Where one avatar's picture is (for a tile in a picker): on the phone, downloading, or not yet.
+  StickerState stateOf(String id, {bool withRig = false}) {
+    final s = byId(id);
+    if (s == null) return StickerState.waiting;
+    final files = [s.file, if (withRig && s.rig != null) s.rig!.atlas];
+    if (files.every((f) => _onPhone(f) != null)) return StickerState.ready;
+    if (files.any(_getting.containsKey)) return StickerState.downloading;
+    if (files.any(_failed.containsKey)) return StickerState.failed;
+    return StickerState.waiting;
+  }
+
+  /// Downloads one avatar now, ahead of the rest (tapped in a picker): its picture and its moving pieces.
+  Future<File?> fetch(String id) async {
+    final s = byId(id);
+    if (s == null) return null;
+    for (final f in s.files) {
+      _failed.remove(f); // tapped: try again straight away
+    }
+    final got = await Future.wait([for (final f in s.files) _get(f)]);
+    return got.first;
+  }
+
   /// The picture, downloading it first if needed (null when that isn't possible now).
   Future<File?> ensure(String id) {
     final s = byId(id);
@@ -224,6 +251,7 @@ class StickerLibrary extends ChangeNotifier {
     if (dir == null || get == null) return Future.value(null);
     final failed = _failed[name];
     if (failed != null && DateTime.now().difference(failed) < const Duration(seconds: 30)) return Future.value(null);
+    if (!_getting.containsKey(name)) scheduleMicrotask(notifyListeners); // its tile shows it downloading
     return _getting[name] ??= () async {
       try {
         final bytes = await get(name);
@@ -241,6 +269,7 @@ class StickerLibrary extends ChangeNotifier {
         return null;
       } finally {
         _getting.remove(name);
+        notifyListeners();
       }
     }();
   }
@@ -337,12 +366,18 @@ Widget appPicture(String photo, {BoxFit fit = BoxFit.contain, Alignment alignmen
 
 /// A downloaded avatar picture; downloads it when it isn't on the phone yet.
 class StickerImage extends StatelessWidget {
-  const StickerImage(this.id, {super.key, this.fit = BoxFit.contain, this.alignment = Alignment.center, this.width, this.height, this.cacheWidth, this.cacheHeight});
+  const StickerImage(this.id,
+      {super.key, this.fit = BoxFit.contain, this.alignment = Alignment.center, this.width, this.height, this.cacheWidth, this.cacheHeight, this.progress = false});
   final String id;
   final BoxFit fit;
   final Alignment alignment;
   final double? width, height;
   final int? cacheWidth, cacheHeight;
+
+  /// A tile in a picker: until the picture is here, show whether it is downloading (a turning ring)
+  /// or not yet (a small download arrow; tapping the tile gets it). It waits its turn instead of
+  /// starting its own download.
+  final bool progress;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -353,14 +388,33 @@ class StickerImage extends StatelessWidget {
           if (f != null) {
             return Image.file(f, fit: fit, alignment: alignment, width: width, height: height, cacheWidth: cacheWidth, cacheHeight: cacheHeight, gaplessPlayback: true);
           }
-          lib.ensure(id);
+          if (!progress) lib.ensure(id);
+          final state = progress ? lib.stateOf(id) : StickerState.waiting;
           return SizedBox(
             width: width,
             height: height,
             child: LayoutBuilder(
               builder: (context, box) {
-                final s = (box.biggest.shortestSide.isFinite ? box.biggest.shortestSide : 48) * .36;
-                return Center(child: Icon(Icons.pets_rounded, size: s, color: const Color(0x33000000)));
+                final side = box.biggest.shortestSide.isFinite ? box.biggest.shortestSide : 48.0;
+                final paw = Center(child: Icon(Icons.pets_rounded, size: side * .36, color: const Color(0x33000000)));
+                if (!progress) return paw;
+                final badge = side * .34;
+                return Stack(alignment: Alignment.center, children: [
+                  paw,
+                  if (state == StickerState.downloading)
+                    SizedBox(
+                      width: side * .56,
+                      height: side * .56,
+                      child: const CircularProgressIndicator(strokeWidth: 2.5, color: Color(0x99000000)),
+                    )
+                  else
+                    Container(
+                      width: badge,
+                      height: badge,
+                      decoration: const BoxDecoration(color: Color(0xCCFFFFFF), shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x22000000), blurRadius: 4)]),
+                      child: Icon(state == StickerState.failed ? Icons.refresh_rounded : Icons.arrow_downward_rounded, size: badge * .62, color: const Color(0xCC000000)),
+                    ),
+                ]);
               },
             ),
           );
