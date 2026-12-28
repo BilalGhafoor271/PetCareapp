@@ -8,7 +8,6 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent, SignOutReason;
 
 import '../core/avatar/avatar_catalog.dart';
 import '../features/ai/ai_store.dart';
@@ -18,6 +17,7 @@ import '../features/chat/chat_hub.dart';
 import '../features/health/health_store.dart';
 import '../features/money/money_store.dart';
 import 'account_store.dart';
+import 'api_client.dart' show AuthEventType;
 import 'cloud.dart';
 import 'content.dart';
 import 'pets_store.dart';
@@ -89,10 +89,10 @@ class AppServices {
   void _watchLogin() {
     final c = cloud;
     if (c == null) return;
-    c.client.auth.onAuthStateChange.listen((s) {
+    c.client.authEvents.listen((s) {
       // the online login ended by itself (its token was refused, e.g. an old one restored from a
       // backup): everything online would fail as "no internet". Go to Log in, email filled in.
-      if (s.event == AuthChangeEvent.signedOut && s.signOutReason != SignOutReason.userInitiated && signedIn && !isDemo) {
+      if (s.type == AuthEventType.signedOut && !s.byUser && signedIn && !isDemo) {
         unawaited(_loginHasEnded());
         return;
       }
@@ -120,7 +120,7 @@ class AppServices {
     final c = cloud;
     if (c == null || !signedIn || isDemo) return false;
     try {
-      if (c.client.auth.currentSession != null) await c.client.auth.refreshSession().timeout(const Duration(seconds: 15));
+      if (c.client.session != null) await c.client.refreshSession().timeout(const Duration(seconds: 15));
     } catch (e) {
       debugPrint('Chats: could not refresh the login: $e');
     }
@@ -147,6 +147,13 @@ class AppServices {
     unawaited(lib.refresh());
   }
 
+  /// Gets the avatars still missing from this phone (none missing: nothing happens).
+  void _avatarsAgain() {
+    final lib = StickerLibrary.instance;
+    if (cloud == null || lib.ready || lib.busy) return;
+    unawaited(lib.refresh());
+  }
+
   /// Asks for the phone's location (the system asks permission the first time) and uses it as
   /// the centre for Lost & found distances. Quiet when location is off or not allowed.
   void _whereAmI() {
@@ -167,7 +174,7 @@ class AppServices {
     }
     await _relinkPetPhotos();
     final online = signedIn && !isDemo ? cloud : null;
-    await sharing.attach(prefs, currentAccount.isEmpty ? 'guest' : currentAccount, online == null ? null : SupabaseSharing(online.client), pets, health);
+    await sharing.attach(prefs, currentAccount.isEmpty ? 'guest' : currentAccount, online == null ? null : ApiSharing(online.client), pets, health);
     community.remote = online;
     LostPhotoCache.instance.download = online?.downloadLostPhoto;
     chats.bind(online?.client);
@@ -180,6 +187,7 @@ class AppServices {
             unawaited(community.refreshBreeding());
             unawaited(chats.refresh());
             unawaited(sharing.refresh());
+            _avatarsAgain();
           };
   }
 
@@ -237,6 +245,7 @@ class AppServices {
     } finally {
       opening.value = false;
     }
+    _avatarsAgain(); // a new account gets every avatar, even if the download at install was cut short
     _whereAmI(); // first sign-in on this phone: asks for location permission
     if (account.email.isEmpty) {
       account.set((a) {
@@ -248,8 +257,8 @@ class AppServices {
   }
 
   // ---------------------------------------------------------------- accounts on this phone
-  // Passwords never leave the phone and are never stored: only a salted, stretched SHA-256 hash
-  // under `pp:auth:<email>`. There is no server, so there is no password reset by email.
+  // Phone-only accounts: passwords never leave the phone and are never stored: only a salted,
+  // stretched SHA-256 hash under `pp:auth:<email>`.
 
   static String _norm(String email) => email.trim().toLowerCase();
   String _authKey(String email) => 'pp:auth:${_norm(email)}';
@@ -287,8 +296,9 @@ class AppServices {
   }
 
   // ---------------------------------------------------------------- recovery code (forgot password)
-  // There is no email reset (no server), so each account gets a recovery code to write down.
-  // Only a salted hash of it is stored, under `pp:recover:<email>`.
+  // Phone-only accounts have no email reset, so each gets a recovery code to write down. Only a
+  // salted hash of it is stored, under `pp:recover:<email>`. (Online accounts get a reset link by
+  // email instead: [sendResetLink].)
 
   String _recoverKey(String email) => 'pp:recover:${_norm(email)}';
   static String _normCode(String code) => code.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
@@ -390,19 +400,9 @@ class AppServices {
     return _hash(j['salt'] as String, password) == j['hash'];
   }
 
-  /// Forgot password with online accounts, step 1: emails a 6-digit code.
-  Future<String?> sendResetCode(String email) async => cloud == null ? 'Not available.' : cloud!.sendResetCode(_norm(email));
-
-  /// Step 2: the code from the email and a new password. Signs in.
-  Future<String?> resetWithCode({required String email, required String code, required String newPassword}) async {
-    final c = cloud;
-    if (c == null) return 'Not available.';
-    if (newPassword.length < 8) return 'Use at least 8 characters.';
-    final err = await c.resetWithCode(_norm(email), code, newPassword);
-    if (err != null) return err;
-    await signIn(email);
-    return null;
-  }
+  /// Forgot password with online accounts: the server emails a link to a page where a new
+  /// password is chosen; then the person logs in here with it.
+  Future<String?> sendResetLink(String email) async => cloud == null ? 'Not available.' : cloud!.sendResetLink(_norm(email));
 
   /// Sign in to the demo account (Sara, with Milo and Miso and realistic history).
   Future<void> startDemo() async {

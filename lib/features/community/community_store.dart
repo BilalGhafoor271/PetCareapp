@@ -157,7 +157,7 @@ class LostPet {
       );
 }
 
-/// The online Lost & found (Supabase), so every user sees every report. Set by AppServices when the
+/// The online Lost & found (our server), so every user sees every report. Set by AppServices when the
 /// user is signed in to an online account; null in the demo account and tests (phone only).
 abstract class LostRemote {
   /// The signed-in user's id (to tell their own reports apart).

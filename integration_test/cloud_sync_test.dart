@@ -4,15 +4,15 @@ import 'package:pawpilot/data/app_services.dart';
 import 'package:pawpilot/data/cloud.dart';
 import 'package:pawpilot/data/content.dart';
 
-/// Runs the real app code against the online Supabase project (needs internet):
+/// Runs the real app code against our server (API_URL; needs the network):
 /// create an account, change data, "new phone" (local data wiped), log in, data is back, delete.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('accounts and data sync through Supabase', (t) async {
+  testWidgets('accounts and data sync through the server', (t) async {
     await AppContent.load();
     final cloud = await Cloud.start();
-    expect(cloud, isNotNull, reason: 'could not connect to Supabase');
+    expect(cloud, isNotNull, reason: 'could not connect to the server (set --dart-define=API_URL)');
     final app = AppServices(cloud: cloud);
     await app.init();
 

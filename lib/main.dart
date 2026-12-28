@@ -10,7 +10,7 @@ import 'services/reminder_alerts.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppContent.load(); // assets/data/content.json
-  final cloud = await Cloud.start(); // online accounts and sync (Supabase)
+  final cloud = await Cloud.start(); // online accounts and sync (our server)
   final services = AppServices(cloud: cloud);
   await services.init(); // saved data for the signed-in account
   ReminderAlerts(services).start(); // phone notifications for medicines, reminders and check-ins

@@ -6,10 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show FileImage;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
 import '../core/avatar/avatar_catalog.dart';
 import '../features/health/health_store.dart';
+import 'api_client.dart';
 import 'pets_store.dart';
 
 /// One person helping with someone's pets (Family and carers): an invite by email, accepted or not.
@@ -65,7 +64,7 @@ class Share {
   };
 }
 
-/// The online side of sharing (Supabase in the app, a fake in tests).
+/// The online side of sharing (our server in the app, a fake in tests).
 abstract class SharingApi {
   String? get myId;
   Future<Map<String, dynamic>> myShares();
@@ -87,16 +86,17 @@ abstract class SharingApi {
   Future<Uint8List> downloadPhoto(String ownerId, String petId);
 }
 
-class SupabaseSharing implements SharingApi {
-  SupabaseSharing(this.db);
-  final SupabaseClient db;
+/// Sharing through our server (pet_invites, shared_pets and pet_actions, guarded by its security rules).
+class ApiSharing implements SharingApi {
+  ApiSharing(this.db);
+  final PetleeApi db;
   static const _t = Duration(seconds: 20);
 
   @override
-  String? get myId => db.auth.currentUser?.id;
+  String? get myId => db.currentUser?.id;
 
   /// The database's own message ("That's your own email") instead of a code.
-  static Never _fail(Object e) => throw SharingError(e is PostgrestException ? e.message : 'No connection. Try again.');
+  static Never _fail(Object e) => throw SharingError(e is DbException ? e.message : 'No connection. Try again.');
 
   Future<T> _run<T>(Future<T> Function() f) async {
     try {
@@ -141,7 +141,7 @@ class SupabaseSharing implements SharingApi {
     final me = myId;
     if (me == null) return;
     var q = db.from('shared_pets').delete().eq('owner_id', me);
-    if (keep.isNotEmpty) q = q.not('pet_id', 'in', '(${keep.map((e) => '"$e"').join(',')})');
+    if (keep.isNotEmpty) q = q.notIn('pet_id', keep);
     await _run(() => q);
   }
 

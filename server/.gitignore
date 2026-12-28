@@ -1,0 +1,6 @@
+# secrets and data live only on the server
+.env
+.env.*
+!.env.example
+data/
+backups/

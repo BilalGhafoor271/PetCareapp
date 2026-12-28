@@ -131,7 +131,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       if (!mounted) return;
     }
     // Phone-only accounts get a recovery code for a forgotten password, shown once.
-    // Online accounts reset it with a code sent by email instead.
+    // Online accounts reset it with a link sent by email instead.
     if (!context.appRead.online) {
       final code = await context.appRead.newRecoveryCode();
       if (!mounted) return;

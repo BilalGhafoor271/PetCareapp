@@ -112,7 +112,9 @@ void main() {
 
       await app.sharing.remove(app.sharing.given.single);
       say('removed the carer');
-      await wait(45);
+      await wait(10);
+      expect(app.sharing.given, isEmpty);
+      expect(app.pets.byId('p_milo_t'), isNotNull, reason: 'the owner keeps the pet');
     } else {
       await t.pumpWidget(PetleeApp(services: app));
       await wait(3);
@@ -121,8 +123,12 @@ void main() {
       await wait(2);
       await shot('carer_invite');
 
-      await app.sharing.answer(app.sharing.invites.single, true);
-      expect(await until(() => app.pets.byId('p_milo_t') != null, what: 'Milo'), isTrue);
+      final added = await app.sharing.answer(app.sharing.invites.single, true);
+      // published when invited: there at once, and shown on Home straight away
+      say('accepted; added at once: $added; Home shows: ${app.pets.active?.name}');
+      expect(added, ['Milo']);
+      expect(app.pets.active?.id, 'p_milo_t');
+      await shot('carer_home_after_accept');
       final milo = app.pets.byId('p_milo_t')!;
       say('sees: ${app.pets.pets.map((p) => '${p.name}${p.isShared ? ' (shared by ${p.sharedBy})' : ''}').join(', ')}');
       expect(milo.isShared, isTrue);

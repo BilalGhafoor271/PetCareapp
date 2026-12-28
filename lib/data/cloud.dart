@@ -5,13 +5,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
 import '../features/community/community_store.dart';
+import 'api_client.dart';
 import 'backend_config.dart';
 import 'repo.dart';
 
-/// Accounts and data sync through the online Supabase project.
+/// Accounts and data sync through our own server (the Petlee API, see server/).
 ///
 /// The phone stays the main copy: every store still saves on the phone first, so the app works
 /// without internet. When online, each changed store is copied to the `user_stores` table (a few
@@ -19,13 +18,12 @@ import 'repo.dart';
 /// copy from another phone is taken. If both changed, the newest change wins.
 class Cloud with WidgetsBindingObserver implements LostRemote {
   Cloud._(this._db);
-  final SupabaseClient _db;
+  final PetleeApi _db;
 
-  /// Connects to the project, or returns null (then the app runs on the phone only, as in tests).
+  /// Connects to the server, or returns null (then the app runs on the phone only, as in tests).
   static Future<Cloud?> start() async {
     try {
-      await Supabase.initialize(url: BackendConfig.url, publishableKey: BackendConfig.publishableKey);
-      final c = Cloud._(Supabase.instance.client);
+      final c = Cloud._(await PetleeApi.open(BackendConfig.apiUrl));
       WidgetsBinding.instance.addObserver(c);
       return c;
     } catch (e) {
@@ -34,11 +32,11 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
     }
   }
 
-  User? get user => _db.auth.currentUser;
+  ApiUser? get user => _db.currentUser;
 
-  /// The Supabase client, for the chats (see ChatHub).
-  SupabaseClient get client => _db;
-  String? get email => user?.email?.trim().toLowerCase();
+  /// The API client, for the chats, sharing and Ask Petlee.
+  PetleeApi get client => _db;
+  String? get email => user?.email.trim().toLowerCase();
 
   // ---------------------------------------------------------------- accounts
 
@@ -48,25 +46,26 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
   /// Shown when no account has this email.
   static const noAccount = 'No account with this email. Check it, or create an account.';
 
-  // Supabase says only "invalid credentials" (it does not tell which); this is that, until
+  // the server says only "invalid credentials" (it does not tell which); this is that, until
   // signIn has asked which one it was
   static const _badLogin = 'Wrong email or password. Please try again.';
   static const offline = 'No internet connection. Connect and try again.';
 
   /// Turns any error into a short message for people.
   static String why(Object e) {
-    if (e is AuthRetryableFetchException || e is SocketException || e is TimeoutException || e is HttpException) return offline;
-    if (e is AuthException) {
-      final code = e.code ?? '';
+    if (e is SocketException || e is TimeoutException || e is HttpException) return offline;
+    if (e is AuthError) {
+      final code = e.code;
       if (code == 'invalid_credentials') return _badLogin;
       if (code == 'user_already_exists' || code == 'email_exists') return 'An account with this email already exists. Log in instead.';
       if (code == 'weak_password') return 'Choose a stronger password: at least 8 characters.';
+      if (code == 'over_email_send_rate_limit') return 'An email was just sent. Wait a minute and try again.';
       if (code.startsWith('over_')) return 'Too many tries. Wait a few minutes and try again.';
-      if (code == 'otp_expired') return 'That code is not right or has expired. Ask for a new one.';
       if (code == 'email_address_invalid' || code == 'validation_failed') return 'Please check your email address.';
       if (code == 'email_provider_disabled' || code == 'signup_disabled') return 'Sign-up is turned off right now. Please try again later.';
       return e.message;
     }
+    if (e is ApiError) return e.message;
     final s = e.toString();
     if (s.contains('SocketException') || s.contains('ClientException') || s.contains('Failed host lookup')) return offline;
     return 'Something went wrong. Please try again.';
@@ -82,12 +81,7 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
     }
   }
 
-  Future<String?> signUp(String email, String password, {String? name}) => _try(() async {
-    final r = await _db.auth.signUp(email: email, password: password, data: {'name': ?name});
-    // "Confirm email" is off in the project, so a session comes straight back. If it is ever
-    // turned on, there is no session until the person clicks the link in the email.
-    if (r.session == null) throw const AuthException('Check your email to confirm your account, then log in.');
-  });
+  Future<String?> signUp(String email, String password, {String? name}) => _try(() => _db.signUp(email: email, password: password, name: name));
 
   static const noUsername = 'No account with this username. Check it, or create an account.';
 
@@ -99,7 +93,7 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
       final email = r is Map ? r['email'] : null;
       if (email is String) return (email, null);
       return (null, r is Map && r['error'] == 'wrong_password' ? wrongPassword : noUsername);
-    } on PostgrestException catch (e) {
+    } on DbException catch (e) {
       debugPrint('Cloud: $e');
       return (null, e.message.startsWith('Too many') ? e.message : 'Something went wrong. Please try again.');
     } catch (e) {
@@ -111,7 +105,7 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
   /// Logs in. On a failed login it says whether the password was wrong or there is no account
   /// with this email ([wrongPassword], [noAccount]).
   Future<String?> signIn(String email, String password) async {
-    final err = await _try(() => _db.auth.signInWithPassword(email: email, password: password));
+    final err = await _try(() => _db.signIn(email: email, password: password));
     if (err != _badLogin) return err;
     try {
       final known = await _db.rpc('email_registered', params: {'p_email': email}).timeout(const Duration(seconds: 10));
@@ -125,7 +119,7 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
   Future<void> signOut() async {
     await flush();
     try {
-      await _db.auth.signOut();
+      await _db.signOut();
     } catch (e) {
       debugPrint('Cloud sign out: $e'); // the session is removed from the phone anyway
     }
@@ -140,17 +134,11 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
     final check = await signIn(e, current);
     if (check == wrongPassword) return 'Your current password is not right.';
     if (check != null) return check;
-    return _try(() => _db.auth.updateUser(UserAttributes(password: next)));
+    return _try(() => _db.updatePassword(next));
   }
 
-  /// Forgot password, step 1: emails a 6-digit code.
-  Future<String?> sendResetCode(String email) => _try(() => _db.auth.resetPasswordForEmail(email));
-
-  /// Forgot password, step 2: the code from the email and the new password. Signs in.
-  Future<String?> resetWithCode(String email, String code, String newPassword) => _try(() async {
-    await _db.auth.verifyOTP(type: OtpType.recovery, email: email, token: code.trim());
-    await _db.auth.updateUser(UserAttributes(password: newPassword));
-  });
+  /// Forgot password: emails a link to a page where a new password is chosen.
+  Future<String?> sendResetLink(String email) => _try(() => _db.sendResetLink(email));
 
   /// Deletes the login and every synced row (the database does the rest).
   Future<String?> deleteAccount() async {
@@ -159,7 +147,7 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
       _dirty.clear();
       _services = null;
       try {
-        await _db.auth.signOut(scope: SignOutScope.local);
+        await _db.signOut(local: true);
       } catch (_) {}
     }
     return err;
@@ -290,7 +278,7 @@ class Cloud with WidgetsBindingObserver implements LostRemote {
     final rows = await _db
         .from('lost_found')
         .select('*, lost_found_sightings(*)')
-        .or('status.eq.open,updated_at.gte.$since')
+        .anyOf([const DbFilter.eq('status', 'open'), DbFilter.gte('updated_at', since)])
         .order('created_at', ascending: false)
         .limit(300)
         .timeout(const Duration(seconds: 20));

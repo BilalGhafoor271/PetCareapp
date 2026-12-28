@@ -6,7 +6,7 @@ import '../../data/app_services.dart';
 import '../chat/chat_hub.dart';
 import 'admin_api.dart';
 
-/// The admin API for this screen (the signed-in admin's Supabase session).
+/// The admin API for this screen (the signed-in admin's online session).
 AdminApi adminApi(BuildContext context) => AdminApi(context.appRead.chats);
 
 /// A list that loads from the server: spinner, problem, empty text, or the rows.

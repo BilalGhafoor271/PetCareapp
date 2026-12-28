@@ -2,13 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
+import '../../data/api_client.dart';
 import '../../data/backend_config.dart';
 import '../../data/photo_cache.dart';
 import '../community/community_store.dart' show newUuid;
 
-// Communities, groups and direct messages, shared through Supabase (see the migration
+// Communities, groups and direct messages, shared through our server (see the migration
 // 20261216120000_communities.sql: every rule is checked there, the app only asks).
 
 DateTime _t(dynamic v) => v is String ? (DateTime.tryParse(v)?.toLocal() ?? DateTime.now()) : DateTime.now();
@@ -186,8 +185,8 @@ class Profile {
 class ChatHub extends ChangeNotifier {
   ChatHub();
 
-  SupabaseClient? _db;
-  RealtimeChannel? _live;
+  PetleeApi? _db;
+  LiveFeed? _live;
   final photos = CloudPhotoCache('chat_photos');
 
   List<ChatSummary> chats = const [];
@@ -237,16 +236,16 @@ class ChatHub extends ChangeNotifier {
   final _open = <String, List<ChatMessage>>{};
   final _openListeners = <String, int>{};
 
-  String? get myId => _db?.auth.currentUser?.id;
+  String? get myId => _db?.currentUser?.id;
   bool get online => _db != null && myId != null;
 
   int get unread => chats.fold(0, (n, c) => n + c.unread);
   int get unreadDirect => chats.where((c) => c.isDm).fold(0, (n, c) => n + c.unread);
 
   /// Starts for the signed-in user (null: stops, signed out).
-  void bind(SupabaseClient? db) {
+  void bind(PetleeApi? db) {
     if (identical(db, _db) && _live != null) return;
-    _live?.unsubscribe();
+    _live?.close();
     _live = null;
     _db = db;
     chats = const [];
@@ -266,18 +265,14 @@ class ChatHub extends ChangeNotifier {
     notifyListeners();
     if (db == null || myId == null) return;
     // every new or changed message in the user's chats (Row Level Security only sends those)
-    _live = db
-        .channel('chat-messages')
-        .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'messages', callback: _onChange)
-        .subscribe();
+    _live = db.liveMessages(_onChange);
     unawaited(refresh());
   }
 
-  void _onChange(PostgresChangePayload p) {
-    final row = p.newRecord.isNotEmpty ? p.newRecord : p.oldRecord;
+  void _onChange(String event, Map<String, dynamic> row) {
     if (row['id'] == null || row['chat_id'] == null) return;
     final m = ChatMessage(row);
-    if (p.eventType == PostgresChangeEvent.insert && !m.system && m.userId != null && m.userId != myId && !blocked.contains(m.userId) && !isMuted(m.chatId) && (_openListeners[m.chatId] ?? 0) == 0) {
+    if (event == 'INSERT' && !m.system && m.userId != null && m.userId != myId && !blocked.contains(m.userId) && !isMuted(m.chatId) && (_openListeners[m.chatId] ?? 0) == 0) {
       onIncoming?.call(m);
     }
     final list = _open[m.chatId];
@@ -347,7 +342,7 @@ class ChatHub extends ChangeNotifier {
     if (db == null) throw const ChatError('Sign in to an online account to use chats');
     try {
       return await db.rpc(fn, params: params).timeout(const Duration(seconds: 20));
-    } on PostgrestException catch (e) {
+    } on DbException catch (e) {
       throw ChatError(_friendly(e.message));
     } on TimeoutException {
       throw const ChatError('No answer from the internet. Try again.');
@@ -624,8 +619,8 @@ class ChatHub extends ChangeNotifier {
           .select()
           .single()
           .timeout(const Duration(seconds: 20));
-      _onChange(PostgresChangePayload(schema: 'public', table: 'messages', commitTimestamp: DateTime.now(), eventType: PostgresChangeEvent.insert, newRecord: row, oldRecord: const {}, errors: null));
-    } on PostgrestException catch (e) {
+      _onChange('INSERT', row);
+    } on DbException catch (e) {
       throw ChatError(e.code == '42501' ? 'You can\'t send messages here' : _friendly(e.message));
     } on TimeoutException {
       throw const ChatError('No answer from the internet. Try again.');
@@ -713,7 +708,7 @@ class ChatHub extends ChangeNotifier {
   }
 
   /// Whether nobody has this username yet (works before signing in).
-  static Future<bool?> usernameFree(SupabaseClient db, String u) async {
+  static Future<bool?> usernameFree(PetleeApi db, String u) async {
     try {
       return await db.rpc('username_available', params: {'p_username': u.trim().toLowerCase()}).timeout(const Duration(seconds: 10)) as bool;
     } catch (e) {
@@ -753,7 +748,7 @@ class ChatHub extends ChangeNotifier {
   }
 
   /// Up to [count] of [usernameIdeas] that nobody has yet (checked online, together).
-  static Future<List<String>> suggestUsernames(SupabaseClient db, {String name = '', String email = '', String pet = '', int count = 3}) async {
+  static Future<List<String>> suggestUsernames(PetleeApi db, {String name = '', String email = '', String pet = '', int count = 3}) async {
     final ideas = usernameIdeas(name: name, email: email, pet: pet, seed: DateTime.now().millisecond);
     final free = await Future.wait(ideas.map((u) => usernameFree(db, u)));
     return [for (final (i, u) in ideas.indexed) if (free[i] == true) u].take(count).toList();
@@ -818,7 +813,7 @@ class ChatHub extends ChangeNotifier {
     try {
       await db.from('user_blocks').upsert({'user_id': myId, 'blocked_id': userId}, ignoreDuplicates: true).timeout(const Duration(seconds: 20));
     } catch (e) {
-      throw ChatError('Could not block. ${e is PostgrestException ? _friendly(e.message) : 'Check your internet connection.'}');
+      throw ChatError('Could not block. ${e is DbException ? _friendly(e.message) : 'Check your internet connection.'}');
     }
     blocked = {...blocked, userId};
     notifyListeners();
@@ -863,7 +858,7 @@ class ChatHub extends ChangeNotifier {
 
   @override
   void dispose() {
-    _live?.unsubscribe();
+    _live?.close();
     _debounce?.cancel();
     super.dispose();
   }
