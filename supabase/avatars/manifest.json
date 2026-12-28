@@ -1051,6 +1051,27 @@
     }
   },
   {
+    "id": "malamute",
+    "label": "Alaskan Malamute",
+    "species": "dog",
+    "facing": 0,
+    "file": "malamute.webp"
+  },
+  {
+    "id": "malamutepup",
+    "label": "Malamute pup",
+    "species": "dog",
+    "facing": 0,
+    "file": "malamutepup.webp"
+  },
+  {
+    "id": "malamutered",
+    "label": "Red Malamute",
+    "species": "dog",
+    "facing": 0,
+    "file": "malamutered.webp"
+  },
+  {
     "id": "corgi",
     "label": "Corgi",
     "species": "dog",
