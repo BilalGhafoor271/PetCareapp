@@ -115,31 +115,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     nav.popUntil((r) => r.isFirst);
   }
 
-  /// Online accounts: email a code, then set the new password with it.
+  /// Online accounts: the server emails a link to a page where a new password is chosen.
   Future<void> _resetOnline(String email) async {
-    final app = context.appRead;
-    final nav = Navigator.of(context);
     setState(() {
       _busy = true;
       _error = null;
     });
-    final err = _sent ? await app.resetWithCode(email: email, code: _code.text, newPassword: _pass.text) : await app.sendResetCode(email);
+    final err = await context.appRead.sendResetLink(email);
     if (!mounted) return;
-    if (err != null) {
-      return setState(() {
-        _busy = false;
-        _error = err;
-      });
-    }
-    if (!_sent) {
-      setState(() {
-        _busy = false;
-        _sent = true;
-      });
-      return toastPP(context, 'We emailed you a code. Check your inbox (and spam).');
-    }
-    toastPP(context, 'Password changed. Welcome back!');
-    nav.popUntil((r) => r.isFirst);
+    setState(() {
+      _busy = false;
+      _error = err;
+      _sent = err == null;
+    });
   }
 
   Future<void> _startOver() async {
@@ -214,72 +202,65 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     );
   }
 
-  Widget _onlineBody(PPColors c) => PPSubPage(
-    title: 'Forgot password',
-    gap: 0,
-    bottom: PPButton(_busy ? 'One moment…' : (_sent ? 'Set new password' : 'Email me a code'), onTap: _busy ? null : _reset),
-    children: [
-      PPCard(
-        color: c.skyT,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            PPIcon(PPIcons.info, size: 20, color: c.ink),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                _sent ? 'Enter the 6-digit code we emailed you, and choose a new password.' : "We'll email you a 6-digit code to set a new password.",
-                style: PPText.sm.copyWith(color: c.ink),
+  Widget _onlineBody(PPColors c) {
+    final email = _email.text.trim();
+    return PPSubPage(
+      title: 'Forgot password',
+      gap: 0,
+      bottom: _sent
+          ? PPButton('Back to log in', onTap: () => Navigator.of(context).pop())
+          : PPButton(_busy ? 'One moment…' : 'Email me a reset link', onTap: _busy ? null : _reset),
+      children: [
+        PPCard(
+          color: _sent ? c.mossT : c.skyT,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PPIcon(_sent ? PPIcons.check : PPIcons.info, size: 20, color: c.ink),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  _sent
+                      ? "Check your email. If there's a Petlee account for $email, we've sent it a link to choose a new password. The link works for 1 hour; then log in here with the new password."
+                      : "We'll email you a link to choose a new password.",
+                  style: PPText.sm.copyWith(color: c.ink),
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 18),
-      PPField(
-        label: 'Email',
-        controller: _email,
-        keyboardType: TextInputType.emailAddress,
-        hint: 'you@example.com',
-        helper: _sent ? null : _error,
-        error: !_sent && _error != null,
-        onChanged: (_) {
-          if (_sent) setState(() => _sent = false); // a different email needs a new code
-        },
-      ),
-      EmailTypoHint(_email, onFixed: () => setState(() => _sent = false)),
-      if (_sent) ...[
-        const SizedBox(height: 18),
-        _CodeField(controller: _code, label: 'Code from the email', hint: '123456'),
-        const SizedBox(height: 18),
-        PPField(
-          label: 'New password',
-          controller: _pass,
-          obscure: !_show,
-          password: true,
-          hint: 'At least 8 characters',
-          trailing: ShowPasswordButton(shown: _show, onTap: () => setState(() => _show = !_show)),
-          helper: _error,
-          error: _error != null,
-        ),
-        const SizedBox(height: 12),
-        PPTap(
-          onTap: _busy ? null : () => setState(() => _sent = false),
-          child: Text(
-            'No email? Send a new code',
-            style: PPText.sm.copyWith(color: c.ink2, decoration: TextDecoration.underline),
+            ],
           ),
         ),
+        const SizedBox(height: 18),
+        PPField(
+          label: 'Email',
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          hint: 'you@example.com',
+          helper: _error,
+          error: _error != null,
+          onChanged: (_) {
+            if (_sent || _error != null) setState(() => _sent = false);
+          },
+        ),
+        EmailTypoHint(_email, onFixed: () => setState(() => _sent = false)),
+        if (_sent) ...[
+          const SizedBox(height: 12),
+          Text('No email? Look in the spam folder, or wait a minute and send a new link.', style: PPText.sm.copyWith(color: c.ink2)),
+          const SizedBox(height: 10),
+          PPTap(
+            onTap: _busy ? null : () => setState(() => _sent = false),
+            child: Text('Send a new link', style: PPText.sm.copyWith(color: c.ink2, decoration: TextDecoration.underline)),
+          ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 /// "Recovery code" field: like [PPField] but with tabular figures and wide letter spacing (design 03).
 class _CodeField extends StatefulWidget {
-  const _CodeField({required this.controller, this.label = 'Recovery code', this.hint = 'K7QD-M2PX-9HTA'});
+  const _CodeField({required this.controller});
   final TextEditingController controller;
-  final String label, hint;
+  final String label = 'Recovery code', hint = 'K7QD-M2PX-9HTA';
   @override
   State<_CodeField> createState() => _CodeFieldState();
 }
@@ -352,7 +333,7 @@ class _CodeFieldState extends State<_CodeField> {
 /// Settings sheet: change password, or make a new recovery code.
 Future<void> showPasswordSheet(BuildContext context) async {
   final app = context.appRead;
-  // online accounts just change it here (a forgotten one is reset with a code sent by email)
+  // online accounts just change it here (a forgotten one is reset with a link sent by email)
   final choice = app.online && !app.isDemo
       ? 'change'
       : await showPPSheet<String>(

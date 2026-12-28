@@ -10,17 +10,17 @@ import 'package:pawpilot/data/cloud.dart';
 import 'package:pawpilot/data/content.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Runs the real app code against the online Supabase project (needs internet): a fresh install
+/// Runs the real app code against our server (API_URL; needs the network): a fresh install
 /// downloads the avatar list and every picture, keeps them on the phone, and a pet's avatar can
 /// be read and drawn from the downloaded file; a walking companion's pieces download and read.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('avatars are downloaded from Supabase after install', (t) async {
+  testWidgets('avatars are downloaded from the server after install', (t) async {
     SharedPreferences.setMockInitialValues({}); // as just installed
     await AppContent.load();
     final cloud = await Cloud.start();
-    expect(cloud, isNotNull, reason: 'could not connect to Supabase');
+    expect(cloud, isNotNull, reason: 'could not connect to the server (set --dart-define=API_URL)');
 
     final rows = await cloud!.fetchAvatars();
     expect(rows.length, greaterThanOrEqualTo(38), reason: 'the list in the avatars table');

@@ -1,12 +1,13 @@
-/// The online Supabase project the app connects to (accounts and synced data).
+/// Where the app's own server is (server/ in this repo: our Postgres + the Petlee API on the VPS).
 ///
-/// Both values are public by design: they are built into every copy of the app, so an APK shared
-/// with anyone connects on its own. What a person can read or change is decided by the database's
-/// Row Level Security rules (supabase/migrations), never by these values.
-/// Never put a secret / service_role key here.
+/// Public by design: it is built into every copy of the app. What a person can read or change is
+/// decided on the server (logins, and the database's Row Level Security rules in
+/// supabase/migrations), never by this value. Never put a secret here.
 class BackendConfig {
-  static const url = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://hnahwoojnxwwxhyarboi.supabase.co');
-  static const publishableKey = String.fromEnvironment('SUPABASE_KEY', defaultValue: 'sb_publishable_y6KsQe2NBP_MkzS4_G8J9A_Ie7l9r4o');
+  /// Our server on the Linveo VPS, at an sslip.io address like the other project on that server
+  /// (the name carries the server's IP; no domain or DNS needed). A test build can point elsewhere
+  /// with --dart-define=API_URL=http://127.0.0.1:8787 (empty: the app runs on the phone only).
+  static const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'https://petlee.199-246-88-164.sslip.io');
 
   /// The start of a community invite link; the token follows. Opens Petlee on the community.
   /// With a website of your own (e.g. 'https://petlee.app/join/', set up for iOS universal links

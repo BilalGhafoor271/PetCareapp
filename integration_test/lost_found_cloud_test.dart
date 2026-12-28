@@ -8,7 +8,7 @@ import 'package:pawpilot/data/cloud.dart';
 import 'package:pawpilot/data/content.dart';
 import 'package:pawpilot/features/community/community_store.dart';
 
-/// Runs the real app code against the online Supabase project (needs internet):
+/// Runs the real app code against our server (API_URL; needs the network):
 /// one person posts a found pet with its spot, another person sees it with the
 /// same coordinates, photo and avatar, and adds a sighting, the first person sees it, reunites and
 /// deletes (the photo goes with the post).
@@ -25,10 +25,10 @@ void main() {
     return app.community.lostById(id);
   }
 
-  testWidgets('lost & found reports are shared through Supabase with their spot', (t) async {
+  testWidgets('lost & found reports are shared through the server with their spot', (t) async {
     await AppContent.load();
     final cloud = await Cloud.start();
-    expect(cloud, isNotNull, reason: 'could not connect to Supabase');
+    expect(cloud, isNotNull, reason: 'could not connect to the server (set --dart-define=API_URL)');
     final app = AppServices(cloud: cloud);
     await app.init();
 

@@ -7,7 +7,7 @@ import 'package:pawpilot/data/content.dart';
 import 'package:pawpilot/features/admin/admin_api.dart';
 import 'package:pawpilot/features/chat/chat_hub.dart';
 
-/// Runs the real app code against the online Supabase project (needs internet), with three
+/// Runs the real app code against our server (API_URL; needs the network), with three
 /// throwaway accounts (deleted at the end):
 ///   A creates a community and an invite link, and lists a pet for breeding;
 ///   B asks to join with the link, sees A's listing and messages A directly;
@@ -21,7 +21,7 @@ void main() {
   testWidgets('communities, groups, admins, direct messages and breeding work online', (t) async {
     await AppContent.load();
     final cloud = await Cloud.start();
-    expect(cloud, isNotNull, reason: 'could not connect to Supabase');
+    expect(cloud, isNotNull, reason: 'could not connect to the server (set --dart-define=API_URL)');
     final app = AppServices(cloud: cloud);
     await app.init();
     final hub = app.chats;

@@ -1,0 +1,107 @@
+# Petlee backend: Postgres + our API (+ Caddy for HTTPS). Run from this folder:
+#   docker compose up -d --build           start or update (server that already has a Caddy)
+#   docker compose --profile caddy up -d --build   the same, with our own Caddy on 80/443
+#   docker compose run --rm migrate        build or update the database
+#   docker compose logs -f api             watch the API
+name: petlee
+
+# Container logs are kept small (10 MB x 3 per container), so they never pile up or hold old data.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: petlee
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    shm_size: 256mb
+    mem_limit: 2g          # this server also runs another project: Petlee can never use all its memory
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d petlee"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [internal]   # never reachable from the internet
+
+  migrate:
+    image: postgres:17-alpine
+    profiles: [tools]
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: petlee
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?set in .env}
+      MIGRATIONS_DIR: /migrations
+    volumes:
+      - ./db:/db:ro
+      - ../supabase/migrations:/migrations:ro
+      - ./data/import:/import:ro
+    entrypoint: ["sh", "/db/migrate.sh"]
+    networks: [internal]
+
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://petlee_api:${API_DB_PASSWORD}@db:5432/petlee
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      PUBLIC_URL: https://${API_DOMAIN:?set in .env}   # reset links in emails point here
+      RESEND_API_KEY: ${RESEND_API_KEY:-}   # reset-link emails (Resend, over HTTPS)
+      MAIL_FROM: ${MAIL_FROM:-}
+      STORAGE_DIR: /data/storage
+    ports:
+      - "127.0.0.1:8787:8080"   # only for a Caddy on this server (Caddyfile.host); not public
+    volumes:
+      - ./data/storage:/data/storage
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]        # a plain Node app on port 8080 needs no special rights
+    mem_limit: 768m
+    pids_limit: 200
+    logging: *logging
+    networks: [internal, web]   # web: to reach OpenRouter and Resend
+
+  caddy:   # only when the server has no web server of its own (--profile caddy)
+    image: caddy:2-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/caddy-config:/config
+    networks: [web]
+
+networks:
+  internal:
+    internal: true
+    driver_opts:
+      # the server itself gets no address on this network: nothing else on the machine (another
+      # project, any local user) can even connect to the database; only the API container can
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  web: {}

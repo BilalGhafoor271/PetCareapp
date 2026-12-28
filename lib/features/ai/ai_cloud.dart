@@ -2,9 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
 import '../../core/routes.dart';
+import '../../data/api_client.dart';
 import '../../engine/no_vet.dart';
 import 'ai_store.dart';
 
@@ -29,11 +28,11 @@ class AiCloudReply {
   final int? left; // messages left today
 }
 
-/// Ask Petlee online: the AI model (GLM 5.3 Flash, DeepSeek as fallback, via OpenRouter) through the `ask-petlee` Edge Function (the key stays on the
+/// Ask Petlee online: the AI model (GLM 5.3 Flash, DeepSeek as fallback, via OpenRouter) through our server's /ai/ask-petlee (the key stays on the
 /// server). The answer streams in; [onText] gets the text so far each time more arrives.
 class AiCloud {
   AiCloud(this.db);
-  final SupabaseClient? db; // null: no online account
+  final PetleeApi? db; // null: no online account
 
   /// Tests: answers without the network.
   @visibleForTesting
@@ -149,22 +148,20 @@ class AiCloud {
     return reply(text.toString(), meta, left: left);
   }
 
-  /// Calls the Edge Function and hands each line of its answer to [onLine].
+  /// Calls the server and hands each line of its answer to [onLine].
   Future<void> _call(Map<String, dynamic> body, void Function(Map<dynamic, dynamic> line) onLine) async {
     final db = this.db;
     if (db == null) throw const AiCloudError(AiCloudProblem.offline);
-    final FunctionResponse res;
+    final Stream<List<int>> data;
     try {
-      res = await db.functions.invoke('ask-petlee', body: body).timeout(const Duration(seconds: 20));
-    } on FunctionException catch (e) {
+      data = await db.askPetlee(body).timeout(const Duration(seconds: 20));
+    } on ApiError catch (e) {
       throw AiCloudError(switch (e.status) { 429 => AiCloudProblem.limit, 401 => AiCloudProblem.signin, _ => AiCloudProblem.failed });
     } on TimeoutException {
       throw const AiCloudError(AiCloudProblem.offline);
     } catch (_) {
       throw const AiCloudError(AiCloudProblem.offline);
     }
-    final data = res.data;
-    if (data is! Stream<List<int>>) throw const AiCloudError(AiCloudProblem.failed);
     try {
       final lines = data.transform(utf8.decoder).transform(const LineSplitter()).timeout(const Duration(seconds: 30));
       await for (final line in lines) {

@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'sticker_rig.dart';
 
 /// The cartoon avatars a pet can have. They are not inside the app: the list is the `avatars`
-/// table in Supabase and the pictures are in its public `avatars` storage bucket (sources in
+/// table on our server and the pictures are in its public `avatars` storage bucket (sources in
 /// app/supabase/avatars/). The app downloads the list and every picture once, keeps them in its
 /// own folder, and checks for new ones each time it starts. A pet's chosen avatar is saved as its
 /// photo: `sticker:<id>`.

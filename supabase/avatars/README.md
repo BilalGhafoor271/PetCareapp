@@ -22,8 +22,10 @@ To add or change an avatar:
 1. Put the picture here. A changed picture gets a new file name (for example `husky-2.webp`), so
    phones download it again.
 2. Add it to `manifest.json` and to a new migration (`insert into public.avatars …`).
-3. `supabase db push --remote`, then upload the picture:
-   `supabase storage cp --remote supabase/avatars/<file> ss:///avatars/<file>`.
+3. On our server (`app/server/`): `docker compose run --rm migrate`, then upload the picture:
+   `sh scripts/add_avatars.sh ../supabase/avatars/<file>`.
+   (Until the move from Supabase is finished: `supabase db push --remote` and
+   `supabase storage cp --remote supabase/avatars/<file> ss:///avatars/<file>`.)
 
 To add a walking companion to an avatar: make a side-on sticker of it, `prep_companion.py`, add its
 joints to `RIGS` in `make_rig.py` and run it, then put `<id>_rig<v>.webp` here, add the `rig` to its

@@ -1,0 +1,18 @@
+# For a server whose own Caddy already serves other sites (our VPS, shared with another project;
+# added there 2026-12-28): add this block to /etc/caddy/Caddyfile, then  caddy validate --config /etc/caddy/Caddyfile
+# and  systemctl reload caddy . The API listens on 127.0.0.1:8787 (docker-compose.yml).
+petlee.199-246-88-164.sslip.io {
+	encode zstd gzip
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy 127.0.0.1:8787 {
+		# Ask Petlee streams its answer: pass each line on at once
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}
